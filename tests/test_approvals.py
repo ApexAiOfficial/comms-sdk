@@ -634,6 +634,17 @@ def test_an_attempt_that_ran_and_was_then_called_invalid_did_run(flavour: str) -
     assert _asked(api) == (2, 1)
 
 
+def test_an_attempt_that_was_refused_and_then_called_invalid_says_why(flavour: str) -> None:
+    """This call's own first attempt was refused: its reason counts, not that it is used now."""
+    refused = _approval("refused") | {"outcome_code": "conversation_version_conflict"}
+    api = FakeApi(_lost, api_error(403, "confirmation_invalid"), answer(200, refused))
+    client, _ = make_caller(flavour, api)
+    with pytest.raises(errors.ConflictError) as caught:
+        client.execute_when_approved(UUID)
+    assert caught.value.code == "conversation_version_conflict"
+    assert isinstance(caught.value.__cause__, errors.ConfirmationInvalidError)
+
+
 # ------------------------------------------------------------------ the time the whole call takes
 
 

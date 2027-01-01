@@ -1242,7 +1242,7 @@
     "file": "src/apexai_comms/_following.py",
     "find": "        if isinstance(failure, ConfirmationInvalidError) and doubt is Doubt.NONE:",
     "replace": "        if isinstance(failure, ConfirmationInvalidError):",
-    "why": "a lost attempt that ran is not hidden by confirmation_invalid"
+    "why": "why a lost attempt was refused is not hidden by confirmation_invalid"
   },
   {
     "id": "outcome-never-left",
