@@ -36,7 +36,8 @@ therefore calls invalid, is now an `ApprovalResultLostError`, which is a kind of
   ends it then. In `CommsClient` that holds for each step of the request, from when it begins, so a
   server that answers only a few bytes at a time can hold it longer. An execution that is under way is not
   cut off: the client's own `timeout` applies to it.
-- A `Retry-After` date with a year that no date can hold is ignored. It raised an `OverflowError`.
+- A `Retry-After` date with a year that no date can hold is ignored. Some versions of Python
+  raised an `OverflowError` for it.
 - The examples `reply_with_approval.py` and `async_reply_with_approval.py` end with advice in these cases,
   not with a traceback.
 - The README says that a list can change while you walk it, and how to read the older messages of one
