@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import codecs
 import functools
 import hashlib
 import os
@@ -22,7 +23,7 @@ EXAMPLES = sorted((ROOT / "examples").glob("*.py"))
 #: Installed for the development tools, and imported only by the examples.
 EXAMPLE_IMPORTS = {"fastapi"}
 ALLOWED_IMPORTS = {
-    "contextlib", "enum",
+    "codecs", "contextlib", "enum",
     "__future__", "argparse", "ast", "asyncio", "base64", "binascii", "collections", "concurrent",
     "conftest", "dataclasses", "datetime", "email", "functools", "hashlib", "hmac", "http", "httpx",
     "inspect", "ipaddress", "json", "keyword", "logging", "math", "os", "pathlib", "pydantic",
@@ -111,9 +112,13 @@ def test_the_fetch_allowlist_refuses_anything_else() -> None:
 def test_examples_compile_and_take_the_key_from_the_environment(path: Path) -> None:
     source = path.read_text(encoding="utf-8")
     compile(source, str(path), "exec")
-    assert "cb_" not in source, "an example must never hold a key"
-    assert "CommsClient(" in source or "webhooks.receive(" in source
-    assert "base_url" not in source, "the address comes from the environment too"
+    # Each a bare yes or no: pytest would print the source, and with it a key.
+    holds_a_key = "cb_" in source
+    assert not holds_a_key, "an example must never hold a key"
+    uses_the_sdk = "CommsClient(" in source or "webhooks.receive(" in source
+    assert uses_the_sdk
+    names_an_address = "base_url" in source
+    assert not names_an_address, "the address comes from the environment too"
 
 
 def test_there_are_examples() -> None:
@@ -166,11 +171,24 @@ def _published() -> list[Path]:
     return sorted(p for p in found if p.is_file() or p.is_symlink())
 
 
+#: The marks of each encoding, the longer first: UTF-32's begins with UTF-16's.
+_MARKS = (
+    (codecs.BOM_UTF32_LE, "utf-32"),
+    (codecs.BOM_UTF32_BE, "utf-32"),
+    (codecs.BOM_UTF16_LE, "utf-16"),
+    (codecs.BOM_UTF16_BE, "utf-16"),
+    (codecs.BOM_UTF8, "utf-8-sig"),
+)
+
+
 def _text_of(path: Path) -> str:
-    """What Git publishes of a file: of a symbolic link, where it leads."""
+    """What Git publishes of a file: of a symbolic link, where it leads. The mark a file begins with
+    tells its encoding; without one it is UTF-8."""
     if path.is_symlink():
         return os.readlink(path)
-    return path.read_bytes().decode("utf-8", "replace") if path.is_file() else ""
+    data = path.read_bytes() if path.is_file() else b""
+    encoding = next((name for mark, name in _MARKS if data.startswith(mark)), "utf-8")
+    return data.decode(encoding, "replace")
 
 
 def _numbered(text: str, wrong: Callable[[str], object]) -> list[int]:
@@ -194,8 +212,9 @@ def _digest(name: str) -> str:
 
 @functools.cache
 def _holds_a_private_name(word: str) -> bool:
-    """Whether any part of a word, in lower case and without ``-`` and ``_``, is a private name."""
-    plain = re.sub("[-_]", "", word.lower())
+    """Whether any part of a word, in lower case and without what joins its parts (``-``, ``_``,
+    ``.`` and the first two as a link writes them), is a private name."""
+    plain = re.sub("[-_.]|%2d|%5f", "", word.lower())
     return any(
         _digest(plain[start:end]) in _PRIVATE_NAMES
         for start in range(len(plain))
@@ -204,7 +223,7 @@ def _holds_a_private_name(word: str) -> bool:
 
 
 def _is_private(line: str) -> bool:
-    words = re.findall(r"[A-Za-z0-9_-]{4,}", line)
+    words = re.findall(r"[A-Za-z0-9_.%-]{4,}", line)
     beginnings = re.findall(r"\b([A-Za-z0-9]+_)[a-z]", line)
     return any(map(_holds_a_private_name, words)) or any(
         _digest(beginning) in _PRIVATE_PREFIXES for beginning in beginnings
@@ -227,7 +246,26 @@ _KEY = re.compile(
         )
     )
 )
-_SECRET = {"a private name": _is_private, "a key": _KEY.search}
+_HOME = re.compile(r"/home/[A-Za-z]|/Users/[A-Za-z]|\b[A-Za-z]:[\\/]+Users[\\/]")
+_EMAIL = re.compile(r"[\w.+%-]+@((?:[\w-]+\.)+[A-Za-z]{2,})")
+
+
+def _holds_an_email_address(line: str) -> bool:
+    """One that is not support's, nor at a name that nobody can own."""
+    return any(
+        found.group(0) != "support@apexaiofficial.com" and not _RESERVED.fullmatch(found.group(1))
+        for found in _EMAIL.finditer(line)
+    )
+
+
+_SECRET: dict[str, Callable[[str], object]] = {
+    "a private name": _is_private,
+    "a key": _KEY.search,
+    "a home directory": _HOME.search,
+    "an e-mail address": _holds_an_email_address,
+    # Such as UTF-16 without its mark: the other checks cannot read it. No file here is binary.
+    "a zero byte": re.compile("\0").search,
+}
 
 
 def _findings(name: str, text: str) -> dict[str, list[int]]:
@@ -238,7 +276,7 @@ def _findings(name: str, text: str) -> dict[str, list[int]]:
     return {what: lines for what, lines in found.items() if lines}
 
 
-def test_no_file_or_file_name_holds_a_private_name_or_a_key() -> None:
+def test_no_file_or_file_name_holds_anything_private() -> None:
     wrong = {
         number: found
         for number, path in enumerate(_published(), 1)
@@ -261,11 +299,12 @@ def test_the_private_name_check_notices_each_spelling(monkeypatch: pytest.Monkey
             "reply-queue", "reply_queue", "REPLY_QUEUE_DIR", "Reply-Queue", "my-reply_queue-v2",
             "reply__queue", "ApexAiOfficial/reply-queue.git", "src/reply_queue/main.py",
             "`reply-queue`s", "reply-queues", "autoreply-queue", "ReplyQueue", "myreplyqueues2",
-            "queue_reads", "from queue_reads import x",
+            "queue_reads", "from queue_reads import x", "reply.queue", "see my.reply.queue.",
+            "a%2Freply%2Dqueue", "reply%2dqueue", "reply%5Fqueue",
         ):  # fmt: skip
             assert _findings("a.md", f"fine\n{wrong}\n") == {"a private name": [2]}, wrong
             assert _findings(wrong, "fine") == {"a private name": [0]}, wrong
-        for fine in ("Reply queue", "reply-the-queue", "queue", "a_queue", "work_reply_first"):
+        for fine in ("Reply queue", "reply-the-queue", "queue", "I reply. Queue it", "a_queue"):
             assert _findings("a.md", fine) == {}, fine
     finally:
         _holds_a_private_name.cache_clear()
@@ -286,6 +325,45 @@ def test_the_key_check_notices_each_kind() -> None:
         noticed = _findings("a.md", f"fine\n\nKEY={key}\n") == {"a key": [3]}
         assert noticed, index
     assert _findings("a.md", 'CommsClient("cb_...") and conversations_reply_prepare') == {}
+
+
+def test_home_directories_and_addresses_are_noticed() -> None:
+    """In parts too."""
+    for what, examples in {
+        "a home directory": (
+            "see /home" + "/somebody/x", "/Users" + "/Somebody", "C:\\Users" + "\\Somebody",
+            "C:/Users" + "/Somebody",
+        ),
+        "an e-mail address": (
+            "somebody@" + "mail.com", "some.body+x@" + "sub.mail.org",
+            "sales@" + "apexaiofficial.com", "support@" + "apexaiofficial.com.mail.org",
+        ),
+    }.items():  # fmt: skip
+        for index, example in enumerate(examples):
+            noticed = _findings("a.md", f"fine\n\n{example}\n") == {what: [3]}
+            assert noticed, (what, index)
+    for fine in (
+        "write to support@apexaiofficial.com.", "a@comms.example", "user:pass@comms.example.test",
+        "comms-sdk.git@v0.2.1", "@pytest.fixture", "/homepage", "the home/away page",
+    ):  # fmt: skip
+        assert _findings("a.md", fine) == {}, fine
+
+
+@pytest.mark.parametrize(
+    "encoding,mark,what",
+    [
+        ("utf-16-le", codecs.BOM_UTF16_LE, "a home directory"),
+        ("utf-16-be", codecs.BOM_UTF16_BE, "a home directory"),
+        ("utf-32-le", codecs.BOM_UTF32_LE, "a home directory"),
+        ("utf-8", codecs.BOM_UTF8, "a home directory"),
+        ("utf-16-le", b"", "a zero byte"),
+    ],
+)
+def test_text_in_another_encoding_is_read_or_refused(
+    tmp_path: Path, encoding: str, mark: bytes, what: str
+) -> None:
+    (tmp_path / "a.md").write_bytes(mark + ("/home" + "/somebody").encode(encoding))
+    assert _findings("a.md", _text_of(tmp_path / "a.md")) == {what: [1]}
 
 
 def test_a_link_to_nowhere_is_read_too(tmp_path: Path) -> None:
@@ -371,11 +449,13 @@ def test_ci_runs_on_hosted_runners_with_pinned_actions_and_read_rights() -> None
         assert names
         # Anybody can open a pull request here, so every job runs on GitHub's own machines.
         assert re.findall(r"runs-on: (.+)", text) == ["ubuntu-latest"] * len(names)
-        assert "pull_request_target" not in text and "secrets." not in text
+        reaches_secrets = "pull_request_target" in text or "secrets." in text
+        assert not reaches_secrets
         for action in re.findall(r"uses: (.+)", text):
             assert re.fullmatch(r"actions/[\w-]+@[0-9a-f]{40}  # v\d+\.\d+\.\d+", action), action
         assert re.findall(r"(?m)^ *permissions:\n((?: +.+\n)+)", text) == ["  contents: read\n"]
-        assert "persist-credentials: false" in text
+        keeps_no_credentials = "persist-credentials: false" in text
+        assert keeps_no_credentials
 
 
 @pytest.mark.skipif(not (ROOT / ".github").is_dir(), reason="the source distribution has no CI")
