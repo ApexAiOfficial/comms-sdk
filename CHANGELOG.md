@@ -7,17 +7,29 @@ versioning, and each names the API contract it is built from.
 
 Built from API contract 1.15.2, as 0.2.0.
 
-- `execute_when_approved` now raises `ApprovalOutcomeUnknownError` for every approved action that may have
-  run. In 0.2.0 the first `internal_error`, `provider_failure` or lost answer came through as it was. The
-  client now reads the approval after such a failure, in both clients, and never runs the action again:
-  - Nobody can say whether it ran: `ApprovalOutcomeUnknownError`, with the first error as `__cause__`.
-    Also when the approval cannot be read.
+**Upgrading from 0.2.0.** Code that catches `NetworkError`, `ProviderError` or `InternalServerError` from
+`execute_when_approved` now gets an `ApprovalOutcomeUnknownError` whenever the action may have run or may
+still run, with the old error as its `__cause__`. Catch it, and read the conversation before you prepare
+the action again.
+
+- `execute_when_approved` no longer lets a failure pass for "nothing ran" when the action may have run or
+  may still run. If any attempt of the call got no answer, was still running, or ended with
+  `internal_error` or `provider_failure`, and no later one brings the result, it reads the approval. An
+  earlier attempt counts as much as the last one:
+  - Nobody can say whether it ran: `ApprovalOutcomeUnknownError`. Also when the approval is not used yet
+    but an attempt that got no answer can still arrive, and when the time is up after such an attempt,
+    where 0.2.0 raised `ApprovalTimeoutError`. `__cause__` is the error of the last execution, and its
+    `earlier` the one before. When the approval could not be read, the new `lookup_error` says why.
   - It ran, and only the result is missing: the new `ApprovalResultLostError`. It is a kind of
     `ApprovalOutcomeUnknownError`, so code that catches that one needs no change.
-  - It was refused: the error of that refusal.
-  - The approval was not used, so nothing had run: the first error, as before.
-- An approval that is used and has no outcome yet is read again a few times, within `timeout`. Before, a
-  `confirmation_invalid` in that state was raised as it was, although the action could have run.
+  - It was refused: the error of that refusal. The new `approval` of an `ApiError` is then the approval
+    that told it, and `status` is 0, because no answer of its own carried the refusal.
+  - Nothing ran and no attempt can run it any more: the error of the execution, as before.
+- An approval that does not say yet what happened is read again a few times, within `timeout`. Before, it
+  was read once, and then the `confirmation_invalid` was raised although the action could have run.
+- `execute_when_approved` keeps to its `timeout`. A retry inside the client no longer waits past it, and
+  reading the approval gets only the time that is left, or 5 seconds for each step of the request at the
+  end. An execution that is under way is not cut off: the client's own `timeout` applies to it.
 - The examples `reply_with_approval.py` and `async_reply_with_approval.py` end with advice in these cases,
   not with a traceback.
 - The README says that a list can change while you walk it, and how to read the older messages of one

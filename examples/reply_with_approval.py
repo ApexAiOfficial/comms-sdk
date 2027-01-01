@@ -59,7 +59,7 @@ def send(
     except ApprovalResultLostError:
         print("it was sent, but the answer was lost: read the conversation, do not send it again")
     except ApprovalOutcomeUnknownError:
-        print("it failed after the approval and may have been sent: read the conversation first")
+        print("it may have been sent, or may still be: read the conversation first")
     return None
 
 

@@ -40,8 +40,9 @@ keys and customers' data. Fixes are made for the newest release.
 - **Nobody is answered twice.** The queue worker asks for no answer, and sends none, while the last
   reply is on its way or its end is unknown.
 - **Approvals are reported as they are.** `execute_when_approved` runs an action only after the
-  server says a person approved it; waiting, declined, stale and an unknown outcome are distinct. After
-  a failure that may have run the action, it reads the approval and never runs the action again.
+  server says a person approved it; waiting, declined, stale and an unknown outcome are distinct. When
+  an attempt may have run the action, it reads the approval. It calls the outcome known only if the
+  approval settles it: while an attempt that got no answer can still arrive, it does not.
 - **Helpers hide nothing.** `wait_for_approval` and `wait_for_delivery` only read.
   `work_reply_queue` reports every approval it asked for and every send whose outcome is unknown,
   and repeats neither.

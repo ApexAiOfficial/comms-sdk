@@ -50,7 +50,7 @@ SOONEST = (
 GUARDED_BY = {
     "webhooks.py": "test_webhooks.py",
     "worker.py": "test_helpers.py",
-    "_following.py": "test_helpers.py",
+    "_following.py": "test_approvals.py",
     "_helpers.py": "test_helpers.py",
     "_steps.py": "test_helpers.py",
     "scopes.py": "test_docs.py",

@@ -198,26 +198,17 @@
     "why": "a short keyset page is the last"
   },
   {
-    "id": "approval-deadline-sync",
-    "file": "src/apexai_comms/client.py",
-    "find": "                if remaining > 0:",
-    "replace": "                if remaining > -1e9:",
-    "why": "execute_when_approved stops at its timeout (sync)",
-    "nth": 0
-  },
-  {
-    "id": "approval-deadline-async",
-    "file": "src/apexai_comms/client.py",
-    "find": "                if remaining > 0:",
-    "replace": "                if remaining > -1e9:",
-    "why": "execute_when_approved stops at its timeout (async)",
-    "nth": 1
+    "id": "approval-deadline",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        if not isinstance(failure, _STILL_WAITING) or now >= deadline:",
+    "replace": "        if not isinstance(failure, _STILL_WAITING) or now >= deadline + 1e9:",
+    "why": "execute_when_approved stops at its timeout"
   },
   {
     "id": "approval-retry-after",
-    "file": "src/apexai_comms/client.py",
-    "find": "    wait = waiting.retry_after if waiting.retry_after is not None else poll_interval",
-    "replace": "    wait = poll_interval",
+    "file": "src/apexai_comms/_following.py",
+    "find": "    asked = waiting.retry_after if isinstance(waiting, ApiError) else None",
+    "replace": "    asked = None",
     "why": "the server's Retry-After paces the approval wait"
   },
   {
@@ -402,33 +393,24 @@
   },
   {
     "id": "approval-poll-floor",
-    "file": "src/apexai_comms/client.py",
-    "find": "    return min(max(wait, MIN_APPROVAL_POLL), remaining)",
-    "replace": "    return min(wait, remaining)",
+    "file": "src/apexai_comms/_following.py",
+    "find": "    return min(max(poll_interval if asked is None else asked, MIN_APPROVAL_POLL), remaining)",
+    "replace": "    return min(poll_interval if asked is None else asked, remaining)",
     "why": "Retry-After: 0 cannot make the approval wait spin"
   },
   {
     "id": "approval-in-progress-waits",
-    "file": "src/apexai_comms/client.py",
+    "file": "src/apexai_comms/_following.py",
     "find": "_STILL_WAITING = (ApprovalPendingError, IdempotencyInProgressError)",
     "replace": "_STILL_WAITING = (ApprovalPendingError,)",
     "why": "an execution still running is waited for, not given up on"
   },
   {
-    "id": "approval-outcome-unknown-sync",
-    "file": "src/apexai_comms/client.py",
-    "find": "                if not leaves_the_outcome_open(error, begun=begun):",
-    "replace": "                if True:",
-    "why": "a failed execution that may have run is looked up, not raised as it is (sync)",
-    "nth": 0
-  },
-  {
-    "id": "approval-outcome-unknown-async",
-    "file": "src/apexai_comms/client.py",
-    "find": "                if not leaves_the_outcome_open(error, begun=begun):",
-    "replace": "                if True:",
-    "why": "a failed execution that may have run is looked up, not raised as it is (async)",
-    "nth": 1
+    "id": "approval-outcome-unknown",
+    "file": "src/apexai_comms/_following.py",
+    "find": "    elif doubt or isinstance(failure, ConfirmationInvalidError):",
+    "replace": "    elif isinstance(failure, ConfirmationInvalidError):",
+    "why": "a failed execution that may have run is looked up, not raised as it is"
   },
   {
     "id": "approval-wait-checked",
@@ -952,22 +934,6 @@
     "nth": 1
   },
   {
-    "id": "begun-at-the-deadline",
-    "file": "src/apexai_comms/client.py",
-    "find": "                if not begun:",
-    "replace": "                if True:",
-    "why": "an execution that has begun is never called undecided (sync)",
-    "nth": 0
-  },
-  {
-    "id": "begun-at-the-deadline-async",
-    "file": "src/apexai_comms/client.py",
-    "find": "                if not begun:",
-    "replace": "                if True:",
-    "why": "an execution that has begun is never called undecided (async)",
-    "nth": 1
-  },
-  {
     "id": "confirmation-after-a-lost-answer",
     "file": "src/apexai_comms/_base.py",
     "find": "(retry_safe and not token_presented)",
@@ -1194,41 +1160,25 @@
     "why": "a correction of the contract's text ends with the words it corrects"
   },
   {
-    "id": "approval-keeps-the-cause-sync",
-    "file": "src/apexai_comms/client.py",
-    "find": "            raise said from failure",
-    "replace": "            raise said from None",
-    "why": "the first error stays the cause of an unknown outcome (sync)",
-    "nth": 0
-  },
-  {
-    "id": "approval-keeps-the-cause-async",
-    "file": "src/apexai_comms/client.py",
-    "find": "            raise said from failure",
-    "replace": "            raise said from None",
-    "why": "the first error stays the cause of an unknown outcome (async)",
-    "nth": 1
+    "id": "approval-keeps-the-cause",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        raise said from failure",
+    "replace": "        raise said from None",
+    "why": "the execution's own error stays the cause of an unknown outcome"
   },
   {
     "id": "outcome-unused-is-not-unknown",
     "file": "src/apexai_comms/_following.py",
-    "find": "        return failure if unused else None",
+    "find": "        return failure if unused and doubt is not Doubt.OPEN else None",
     "replace": "        return None",
-    "why": "an approval nothing used is never an unknown outcome"
+    "why": "an approval nothing can use any more is never an unknown outcome"
   },
   {
     "id": "outcome-used-is-not-unused",
     "file": "src/apexai_comms/_following.py",
-    "find": "        unused = approval.status in _UNUSED and",
-    "replace": "        unused = True and",
+    "find": "        unused = approval.status in (\"pending\", \"approved\")",
+    "replace": "        unused = True",
     "why": "an approval that is used and has no outcome is not called unused"
-  },
-  {
-    "id": "outcome-of-a-running-execution",
-    "file": "src/apexai_comms/_following.py",
-    "find": " and not isinstance(failure, IdempotencyInProgressError)",
-    "replace": "",
-    "why": "an execution still running has begun, although its approval is not used yet"
   },
   {
     "id": "outcome-reads-bounded",
@@ -1268,8 +1218,8 @@
   {
     "id": "outcome-lookup-fails",
     "file": "src/apexai_comms/_following.py",
-    "find": "        except CommsError:\n            break",
-    "replace": "        except CommsError:\n            raise",
+    "find": "            return ApprovalOutcomeUnknownError(confirmation_id, approval, lookup_error=error)",
+    "replace": "            raise error",
     "why": "an approval that cannot be read is an unknown outcome, not the look's own error"
   },
   {
@@ -1282,22 +1232,22 @@
   {
     "id": "outcome-refusal-keeps-its-error",
     "file": "src/apexai_comms/_following.py",
-    "find": "        if isinstance(failure, ApiError) and failure.code == code:",
+    "find": "        if code is not None and isinstance(failure, ApiError) and failure.code == code:",
     "replace": "        if False:",
     "why": "a refusal that arrived is raised as it came"
   },
   {
     "id": "outcome-invalid-after-a-lost-answer",
     "file": "src/apexai_comms/_following.py",
-    "find": "        if isinstance(failure, ConfirmationInvalidError) and not _may_have_run(failure):",
+    "find": "        if isinstance(failure, ConfirmationInvalidError) and doubt is Doubt.NONE:",
     "replace": "        if isinstance(failure, ConfirmationInvalidError):",
     "why": "a lost attempt that ran is not hidden by confirmation_invalid"
   },
   {
     "id": "outcome-never-left",
     "file": "src/apexai_comms/_following.py",
-    "find": "            doubtful = failure.kind != \"connect\"",
-    "replace": "            doubtful = True",
+    "find": "Doubt.NONE if failure.kind == \"connect\" else Doubt.OPEN",
+    "replace": "Doubt.OPEN",
     "why": "a request that never left is not looked up"
   },
   {
@@ -1322,17 +1272,10 @@
     "why": "an answer that says nothing ran is not looked up"
   },
   {
-    "id": "outcome-had-begun",
-    "file": "src/apexai_comms/_following.py",
-    "find": "    return begun or isinstance(",
-    "replace": "    return isinstance(",
-    "why": "an execution that had begun is not forgotten when the next request fails"
-  },
-  {
     "id": "outcome-unreadable-answer",
     "file": "src/apexai_comms/_following.py",
-    "find": "    if isinstance(failure, ResponseValidationError):\n        return False\n",
-    "replace": "",
+    "find": "    if isinstance(failure, ResponseValidationError):\n",
+    "replace": "    if False:\n",
     "why": "an answer that cannot be read keeps its own error"
   },
   {
@@ -1362,5 +1305,230 @@
     "find": "    except ApprovalResultLostError:",
     "replace": "    except ApprovalTimeoutError:",
     "why": "the approval example says so when the reply was sent"
+  },
+  {
+    "id": "chain-open-attempt",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        return failure if unused and doubt is not Doubt.OPEN else None",
+    "replace": "        return failure if unused else None",
+    "why": "an unused approval does not settle an attempt that got no answer"
+  },
+  {
+    "id": "chain-over-the-whole-call",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        doubt = max(doubt, doubt_about(failure))",
+    "replace": "        doubt = doubt_about(failure)",
+    "why": "an attempt of an earlier request of the same call is not forgotten"
+  },
+  {
+    "id": "chain-worst-counts",
+    "file": "src/apexai_comms/_following.py",
+    "find": "            worst = max(worst, Doubt.NONE if failure.kind",
+    "replace": "            worst = max(Doubt.NONE, Doubt.NONE if failure.kind",
+    "why": "an earlier, lesser doubt does not hide a later one"
+  },
+  {
+    "id": "chain-lost-is-open",
+    "file": "src/apexai_comms/_following.py",
+    "find": "\"connect\" else Doubt.OPEN)",
+    "replace": "\"connect\" else Doubt.ENDED)",
+    "why": "a lost answer leaves its attempt open"
+  },
+  {
+    "id": "chain-proxy-says-nothing",
+    "file": "src/apexai_comms/_following.py",
+    "find": "Doubt.OPEN if failure.code is None else Doubt.ENDED",
+    "replace": "Doubt.ENDED",
+    "why": "a proxy's error does not end the service's attempt"
+  },
+  {
+    "id": "chain-service-ended-it",
+    "file": "src/apexai_comms/_following.py",
+    "find": "Doubt.OPEN if failure.code is None else Doubt.ENDED",
+    "replace": "Doubt.OPEN",
+    "why": "the service's own failure ends the attempt"
+  },
+  {
+    "id": "chain-final-states",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        if approval.status in _NEVER_EXECUTED:",
+    "replace": "        if False:",
+    "why": "a declined or expired approval settles every attempt"
+  },
+  {
+    "id": "chain-pending-is-not-final",
+    "file": "src/apexai_comms/_following.py",
+    "find": "_NEVER_EXECUTED = frozenset({\"declined\", \"expired\"})",
+    "replace": "_NEVER_EXECUTED = frozenset({\"declined\", \"expired\", \"pending\"})",
+    "why": "a pending approval can still be used by a lost attempt"
+  },
+  {
+    "id": "approval-timeout-named",
+    "file": "src/apexai_comms/_following.py",
+    "find": "    if isinstance(failure, ApprovalPendingError):\n        raise",
+    "replace": "    if False:\n        raise",
+    "why": "nobody's decision in time is an ApprovalTimeoutError"
+  },
+  {
+    "id": "refusal-without-a-code",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        if code is not None and isinstance(failure, ApiError)",
+    "replace": "        if isinstance(failure, ApiError)",
+    "why": "a refusal without a code is not a proxy's error"
+  },
+  {
+    "id": "refusal-names-its-source",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        refusal.approval = approval\n",
+    "replace": "",
+    "why": "a refusal learned from the approval says so"
+  },
+  {
+    "id": "refusal-has-no-status",
+    "file": "src/apexai_comms/_following.py",
+    "find": "            status=0,",
+    "replace": "            status=200,",
+    "why": "a refusal learned from the approval claims no HTTP status"
+  },
+  {
+    "id": "lookup-error-kept",
+    "file": "src/apexai_comms/_following.py",
+    "find": "confirmation_id, approval, lookup_error=error)",
+    "replace": "confirmation_id, approval)",
+    "why": "why the approval could not be read is not lost"
+  },
+  {
+    "id": "lookup-error-in-the-text",
+    "file": "src/apexai_comms/errors.py",
+    "find": "        if lookup_error is not None:",
+    "replace": "        if False:",
+    "why": "a log says why the approval could not be read"
+  },
+  {
+    "id": "unused-approval-in-the-text",
+    "file": "src/apexai_comms/errors.py",
+    "find": "        if status in (\"pending\", \"approved\"):",
+    "replace": "        if False:",
+    "why": "an approval that is not used is not called used"
+  },
+  {
+    "id": "deadline-retries-of-a-look",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        until = Until(max(deadline, now + LAST_LOOK), cuts=True)",
+    "replace": "        until = Until(float(\"inf\"), cuts=True)",
+    "why": "a look at the approval has an end"
+  },
+  {
+    "id": "deadline-last-look",
+    "file": "src/apexai_comms/_following.py",
+    "find": "Until(max(deadline, now + LAST_LOOK), cuts=True)",
+    "replace": "Until(deadline, cuts=True)",
+    "why": "the last look still gets its seconds"
+  },
+  {
+    "id": "deadline-execution-retries",
+    "file": "src/apexai_comms/_following.py",
+    "find": "                confirmation_id, Until(deadline, cuts=False)",
+    "replace": "                confirmation_id, Until(float(\"inf\"), cuts=False)",
+    "why": "no retry of an execution waits past the deadline"
+  },
+  {
+    "id": "deadline-never-cuts-an-execution",
+    "file": "src/apexai_comms/_following.py",
+    "find": "                confirmation_id, Until(deadline, cuts=False)",
+    "replace": "                confirmation_id, Until(deadline, cuts=True)",
+    "why": "an execution under way is never cut off"
+  },
+  {
+    "id": "deadline-in-the-transport-sync",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            if until is not None and not until.leaves_time_for(delay, self._clock()):",
+    "replace": "            if False:",
+    "why": "the transport's retries keep to the deadline (sync)",
+    "nth": 0
+  },
+  {
+    "id": "deadline-in-the-transport-async",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            if until is not None and not until.leaves_time_for(delay, self._clock()):",
+    "replace": "            if False:",
+    "why": "the transport's retries keep to the deadline (async)",
+    "nth": 1
+  },
+  {
+    "id": "deadline-request-timeout-sync",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            timeout = until.request_timeout(timeout, self._clock())",
+    "replace": "            pass",
+    "why": "a look's HTTP timeout is the time left (sync)",
+    "nth": 0
+  },
+  {
+    "id": "deadline-request-timeout-async",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            timeout = until.request_timeout(timeout, self._clock())",
+    "replace": "            pass",
+    "why": "a look's HTTP timeout is the time left (async)",
+    "nth": 1
+  },
+  {
+    "id": "deadline-usual-timeout",
+    "file": "src/apexai_comms/_base.py",
+    "find": "min(usual, max(self.when - now, _SHORTEST_TIMEOUT))",
+    "replace": "max(self.when - now, _SHORTEST_TIMEOUT)",
+    "why": "a look never gets more than the client's own timeout"
+  },
+  {
+    "id": "deadline-trickle-sync",
+    "file": "src/apexai_comms/_base.py",
+    "find": "                        until.check(self._clock())",
+    "replace": "                        pass",
+    "why": "an answer that trickles in does not outlast the deadline (sync)",
+    "nth": 0
+  },
+  {
+    "id": "deadline-trickle-async",
+    "file": "src/apexai_comms/_base.py",
+    "find": "                        until.check(self._clock())",
+    "replace": "                        pass",
+    "why": "an answer that trickles in does not outlast the deadline (async)",
+    "nth": 1
+  },
+  {
+    "id": "deadline-trickle-spares-an-execution",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        if self.cuts and now >= self.when:",
+    "replace": "        if now >= self.when:",
+    "why": "an execution's slow answer is read to its end"
+  },
+  {
+    "id": "deadline-boundary",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        return now + delay < self.when",
+    "replace": "        return now + delay <= self.when",
+    "why": "no retry begins when the time is up"
+  },
+  {
+    "id": "deadline-shortest-timeout",
+    "file": "src/apexai_comms/_base.py",
+    "find": "max(self.when - now, _SHORTEST_TIMEOUT)",
+    "replace": "self.when - now",
+    "why": "a wait that ended late does not give a request a negative timeout"
+  },
+  {
+    "id": "deadline-late-wait-sync",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            if until is not None and not until.leaves_time_for(0.0, self._clock()):",
+    "replace": "            if False:",
+    "why": "no request begins after a wait that ended too late (sync)",
+    "nth": 0
+  },
+  {
+    "id": "deadline-late-wait-async",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            if until is not None and not until.leaves_time_for(0.0, self._clock()):",
+    "replace": "            if False:",
+    "why": "no request begins after a wait that ended too late (async)",
+    "nth": 1
   }
 ]

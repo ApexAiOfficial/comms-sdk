@@ -11,22 +11,14 @@ from pydantic import SecretStr
 from . import models
 from ._base import (
     DEFAULT_MAX_RESPONSE_BYTES,
-    MIN_APPROVAL_POLL,
     ClientConfig,
     confirmation_id_of,
     is_plain_http,
     secret_key,
 )
-from ._following import follow_failed_execution, leaves_the_outcome_open
+from ._following import follow_execution
 from ._helpers import AsyncHelpers, SyncHelpers
 from ._steps import adrive, drive
-from .errors import (
-    ApiError,
-    ApprovalPendingError,
-    ApprovalTimeoutError,
-    CommsError,
-    IdempotencyInProgressError,
-)
 
 DEFAULT_TIMEOUT = 30.0
 DEFAULT_MAX_RETRIES = 2
@@ -36,22 +28,12 @@ DEFAULT_APPROVAL_POLL = 5.0
 
 ApprovalRef = str | models.PendingApproval | models.ApprovalResource
 
-#: While these answer, no person has decided or the first execution has not finished: ask again.
-_STILL_WAITING = (ApprovalPendingError, IdempotencyInProgressError)
-
 
 def _check_wait(timeout: float, poll_interval: float) -> None:
     if not (math.isfinite(timeout) and timeout >= 0):
         raise ValueError("timeout must be zero or more seconds")
     if not (math.isfinite(poll_interval) and poll_interval > 0):
         raise ValueError("poll_interval must be a positive number of seconds")
-
-
-def _next_wait(waiting: ApiError, poll_interval: float, remaining: float) -> float:
-    """The server's ``Retry-After`` (or ``poll_interval``), at least ``MIN_APPROVAL_POLL`` so a
-    ``Retry-After: 0`` cannot spin, and never past the deadline."""
-    wait = waiting.retry_after if waiting.retry_after is not None else poll_interval
-    return min(max(wait, MIN_APPROVAL_POLL), remaining)
 
 
 class CommsClient(SyncHelpers):
@@ -139,49 +121,34 @@ class CommsClient(SyncHelpers):
         ``conversation_version_conflict``. After each of these three nothing was sent; after the
         last two, read the conversation again and prepare a new action.
 
-        The confirmation id is the execution's idempotency key, so it runs once. If the execution
-        fails and may have run (``internal_error``, ``provider_failure``, a lost answer), this does
-        not execute again: it reads the approval and raises what that says.
+        The confirmation id is the execution's idempotency key, so it runs once. If an attempt may
+        have run it (``internal_error``, ``provider_failure``, a lost answer, an execution that had
+        not finished), and no later attempt brings the result, this reads the approval and raises
+        what that says:
 
-        * ``ApprovalOutcomeUnknownError``: nobody can say whether it ran. Check before preparing it
-          again. Also when it had begun and not ended when the time was up, and when the approval
-          could not be read. While the approval is used but has no outcome yet, it is read again
-          every ``poll_interval`` seconds, three times at most and within ``timeout``.
+        * ``ApprovalOutcomeUnknownError``: nobody can say whether it ran, or whether it still will.
+          Check before you prepare it again. An approval that is not used yet does not settle it
+          after an attempt that got no answer: that one can still arrive. While the approval does
+          not say, it is read again every ``poll_interval`` seconds, three times at most and within
+          ``timeout``. If it could not be read, ``lookup_error`` says why.
         * ``ApprovalResultLostError``, a kind of the above: it ran, and only its result is missing.
-        * The refusal, as the error class of its code: the service refused the action.
-        * The failure itself: the approval was not used, so nothing had run. Call this again with
-          the same approval, not a new one: then a request that is only late cannot run twice.
+        * The refusal, as the error class of its code: the service refused the action. Its
+          ``approval`` is the approval that said so, and its ``status`` is 0.
+        * The failure itself: nothing ran, and no attempt of this call can run it any more. Call
+          this again with the same approval if that is still to be used.
+
+        ``timeout`` bounds the waiting: no wait and no retry goes past it. Two requests can: an
+        execution under way is never cut off, because nobody would know what it did, so the
+        client's own ``timeout`` applies to it; and one last look at the approval gets up to 5
+        seconds for each step of its request.
         """
         _check_wait(timeout, poll_interval)
-        confirmation_id = confirmation_id_of(approval)
-        deadline = self._clock() + timeout
-        begun = False
-        while True:
-            failure: CommsError
-            try:
-                return self.confirmations_execute(confirmation_id)
-            except _STILL_WAITING as waiting:
-                remaining = deadline - self._clock()
-                begun = isinstance(waiting, IdempotencyInProgressError)
-                if remaining > 0:
-                    self._sleep(_next_wait(waiting, poll_interval, remaining))
-                    continue
-                if not begun:
-                    raise ApprovalTimeoutError(confirmation_id, timeout) from waiting
-                failure = waiting  # a person did decide, and nobody can say yet how it ends
-            except CommsError as error:
-                if not leaves_the_outcome_open(error, begun=begun):
-                    raise
-                failure = error
-            said = drive(
-                self,
-                follow_failed_execution(
-                    confirmation_id, failure, deadline=deadline, poll_interval=poll_interval
-                ),
-            )
-            if said is failure:
-                raise failure
-            raise said from failure
+        return drive(
+            self,
+            follow_execution(
+                confirmation_id_of(approval), timeout=timeout, poll_interval=poll_interval
+            ),
+        )
 
 
 class AsyncCommsClient(AsyncHelpers):
@@ -253,32 +220,9 @@ class AsyncCommsClient(AsyncHelpers):
     ) -> models.ConfirmationExecution:
         """As ``CommsClient.execute_when_approved``."""
         _check_wait(timeout, poll_interval)
-        confirmation_id = confirmation_id_of(approval)
-        deadline = self._clock() + timeout
-        begun = False
-        while True:
-            failure: CommsError
-            try:
-                return await self.confirmations_execute(confirmation_id)
-            except _STILL_WAITING as waiting:
-                remaining = deadline - self._clock()
-                begun = isinstance(waiting, IdempotencyInProgressError)
-                if remaining > 0:
-                    await self._sleep(_next_wait(waiting, poll_interval, remaining))
-                    continue
-                if not begun:
-                    raise ApprovalTimeoutError(confirmation_id, timeout) from waiting
-                failure = waiting  # a person did decide, and nobody can say yet how it ends
-            except CommsError as error:
-                if not leaves_the_outcome_open(error, begun=begun):
-                    raise
-                failure = error
-            said = await adrive(
-                self,
-                follow_failed_execution(
-                    confirmation_id, failure, deadline=deadline, poll_interval=poll_interval
-                ),
-            )
-            if said is failure:
-                raise failure
-            raise said from failure
+        return await adrive(
+            self,
+            follow_execution(
+                confirmation_id_of(approval), timeout=timeout, poll_interval=poll_interval
+            ),
+        )

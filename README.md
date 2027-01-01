@@ -339,6 +339,7 @@ With an agent key, prepare the action and run it once a person has said yes:
 ```python
 from apexai_comms import (
     ApprovalDeclinedError,
+    ApprovalOutcomeUnknownError,
     ApprovalStaleError,
     ApprovalTimeoutError,
     ConfirmationRequiredError,
@@ -362,6 +363,8 @@ except ConfirmationRequiredError:
         print("it changed meanwhile, read the conversation again:", changed.code)
     except ApprovalTimeoutError:
         print("nobody decided yet: nothing was sent, and the approval still waits")
+    except ApprovalOutcomeUnknownError as unknown:
+        print("read the conversation, and do not prepare it again before:", unknown)
 ```
 
 To see the decision without running anything, use `wait_for_approval`. It tells every end apart:
@@ -386,15 +389,27 @@ Good to know:
   `ConflictError` with the code `conversation_version_conflict`. This is the most common case.
   `ApprovalStaleError` means that something else about the approved action has changed. Nothing was sent
   in either case: read the conversation again and prepare a new reply.
-- `ApprovalTimeoutError` means that nothing ran.
-- `ApprovalOutcomeUnknownError` means that it failed after the approval was used, or had begun and not
-  ended when your time was up. It may have run: read the conversation before you prepare it again.
-- After an `internal_error`, a `provider_failure` or a lost answer, `execute_when_approved` reads the
-  approval to learn what happened. If the action ran, it raises `ApprovalResultLostError`, which is a
-  kind of `ApprovalOutcomeUnknownError`: do not prepare it again. If the action was refused, it raises
-  the error of that refusal. If the approval was not used, nothing had run, and you get the first error:
-  call it again with the same approval, not a new one. If the approval gives no answer, or cannot be
-  read, it is an `ApprovalOutcomeUnknownError`.
+- `ApprovalTimeoutError` means that nothing ran, and that no request is left that could still run it.
+- `ApprovalOutcomeUnknownError` means that it may have run, or may still run. Read the conversation
+  before you prepare it again. `approval` is the approval as last read, and `lookup_error` says why it
+  could not be read. The failed execution's own error is `__cause__`.
+- If any attempt may have run the action (an `internal_error`, a `provider_failure`, a lost answer, an
+  execution that had not finished) and no later one brings the result, `execute_when_approved` reads the
+  approval to learn what happened:
+
+  | The approval says | You get |
+  | --- | --- |
+  | It ran | `ApprovalResultLostError`, a kind of `ApprovalOutcomeUnknownError`: do not prepare it again |
+  | It was refused | The error of that refusal. Its `approval` is set, and its `status` is 0, because no answer of its own carried it |
+  | It was declined or has expired, and was not used | The execution's own error: nothing ran |
+  | It is not used, and the service itself had ended every attempt | The execution's own error: nothing ran. You can call it again with the same approval |
+  | It is not used, but an attempt got no answer | `ApprovalOutcomeUnknownError`: that attempt can still arrive |
+  | Nothing, or it cannot be read | `ApprovalOutcomeUnknownError` |
+
+- To call `execute_when_approved` again with the same approval is always safe: it runs once at most.
+- `timeout` bounds the waiting: no wait and no retry goes past it. Two requests can. An execution that is
+  under way is never cut off, since nobody would know what it did: the client's own `timeout` applies to
+  it. And one last look at the approval gets up to 5 seconds for each step of its request.
 - An approval is good for one run. The client never runs it a second time.
 - `autonomy_pause` stops the workspace's AI at once. Only a person can start it again.
 
@@ -734,8 +749,9 @@ except ApiError as error:
 <!-- end: errors -->
 
 An `ApiError` has `status`, `code`, `message`, `detail`, `help_path` and `retry_after`, and `reason`,
-`limit` and `used` where the API gives them. Every `CommsError` has `earlier`, the failure before the last
-retry, and `idempotency_key`, the key a failed send used.
+`limit` and `used` where the API gives them. Its `approval` is set only when `execute_when_approved`
+learned the refusal from the approval; its `status` is then 0. Every `CommsError` has `earlier`, the
+failure before the last retry, and `idempotency_key`, the key a failed send used.
 
 These do not come from an error code:
 
@@ -745,7 +761,7 @@ These do not come from an error code:
 | `ResponseValidationError` | The answer is not what the contract says. The action itself may have run |
 | `ResponseTooLargeError` | The answer is larger than `max_response_bytes`. A kind of `ResponseValidationError` |
 | `ApprovalTimeoutError` | Nobody decided in time. Nothing ran, and the approval still waits |
-| `ApprovalOutcomeUnknownError` | An approved action failed after its approval was used, or had begun and not ended in time. It may have run. `approval` is the approval, `None` if it could not be read |
+| `ApprovalOutcomeUnknownError` | An approved action may have run, or may still run: an attempt failed after the approval was used, got no answer, or had not ended in time. `approval` is the approval, `None` if it could not be read, and `lookup_error` says why it could not |
 | `ApprovalResultLostError` | An approved action ran, but its result did not arrive. A kind of `ApprovalOutcomeUnknownError` |
 | `DeliveryTimeoutError` | A message had no final state in time. `last` is the last one seen. For a Telegram Business reply followed by its id, [pass the reply instead](#sending-and-delivery) |
 | `UnknownStateError` | The API gave a state this version does not know. It is not guessed |
