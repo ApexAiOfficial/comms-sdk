@@ -1154,8 +1154,8 @@
   {
     "id": "example-may-reply-first",
     "file": "examples/hand_over_doubtful_email.py",
-    "find": "            if not item.may_reply:",
-    "replace": "            if False:",
+    "find": "\"a program may answer\" if item.may_reply else",
+    "replace": "\"a program may answer\" if True else",
     "why": "the hand-over example calls nobody answerable whom no program may answer"
   },
   {
@@ -1168,8 +1168,8 @@
   {
     "id": "async-example-may-reply-first",
     "file": "examples/async_hand_over_doubtful_email.py",
-    "find": "            if not item.may_reply:",
-    "replace": "            if False:",
+    "find": "\"a program may answer\" if item.may_reply else",
+    "replace": "\"a program may answer\" if True else",
     "why": "the hand-over example calls nobody answerable whom no program may answer"
   },
   {
