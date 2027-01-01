@@ -380,16 +380,17 @@
   {
     "id": "async-waits-before-resend",
     "file": "src/apexai_comms/_base.py",
-    "find": "            if delay is None:\n                raise failure\n            await self._sleep(delay)",
-    "replace": "            if delay is None:\n                raise failure",
+    "find": "            await self._sleep(delay)\n",
+    "replace": "",
     "why": "the async client waits Retry-After before resending"
   },
   {
     "id": "async-raises-on-refusal",
     "file": "src/apexai_comms/_base.py",
-    "find": "            if delay is None:\n                raise failure\n            await self._sleep(delay)",
-    "replace": "            if delay is None:\n                continue\n            await self._sleep(delay)",
-    "why": "the async client raises an answer it must not resend"
+    "find": "            if delay is None:\n                raise failure",
+    "replace": "            if delay is None:\n                continue",
+    "why": "the async client raises an answer it must not resend",
+    "nth": 1
   },
   {
     "id": "approval-poll-floor",
@@ -950,7 +951,7 @@
   {
     "id": "timeout-on-your-http-client",
     "file": "src/apexai_comms/_base.py",
-    "find": "            timeout=self._config.timeout,",
+    "find": "            timeout=timeout,",
     "replace": "            timeout=httpx.USE_CLIENT_DEFAULT,",
     "why": "the timeout holds on an http client of your own (sync)",
     "nth": 0
@@ -958,7 +959,7 @@
   {
     "id": "timeout-on-your-http-client-async",
     "file": "src/apexai_comms/_base.py",
-    "find": "            timeout=self._config.timeout,",
+    "find": "            timeout=timeout,",
     "replace": "            timeout=httpx.USE_CLIENT_DEFAULT,",
     "why": "the timeout holds on an http client of your own (async)",
     "nth": 1
