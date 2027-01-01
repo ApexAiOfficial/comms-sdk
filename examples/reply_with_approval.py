@@ -14,6 +14,7 @@ import sys
 from apexai_comms import (
     ApprovalDeclinedError,
     ApprovalOutcomeUnknownError,
+    ApprovalResultLostError,
     ApprovalStaleError,
     ApprovalTimeoutError,
     CommsClient,
@@ -27,7 +28,7 @@ from apexai_comms import (
 def send(
     client: CommsClient, conversation_id: str, request: models.ConversationReplyRequest
 ) -> models.ConversationReply | None:
-    """The accepted reply, or ``None`` when nothing was sent or nobody can say."""
+    """The accepted reply, or ``None`` after saying why there is none to follow."""
     try:
         return client.conversations_reply(conversation_id, request)
     except ConfirmationRequiredError as needed:
@@ -55,6 +56,8 @@ def send(
         print("nothing was sent; read the conversation again")
     except ApprovalTimeoutError:
         print("nobody decided yet: nothing was sent, and the approval still waits")
+    except ApprovalResultLostError:
+        print("it was sent, but the answer was lost: read the conversation, do not send it again")
     except ApprovalOutcomeUnknownError:
         print("it failed after the approval and may have been sent: read the conversation first")
     return None

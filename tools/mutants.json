@@ -200,16 +200,16 @@
   {
     "id": "approval-deadline-sync",
     "file": "src/apexai_comms/client.py",
-    "find": "                if remaining <= 0:",
-    "replace": "                if remaining < -1e9:",
+    "find": "                if remaining > 0:",
+    "replace": "                if remaining > -1e9:",
     "why": "execute_when_approved stops at its timeout (sync)",
     "nth": 0
   },
   {
     "id": "approval-deadline-async",
     "file": "src/apexai_comms/client.py",
-    "find": "                if remaining <= 0:",
-    "replace": "                if remaining < -1e9:",
+    "find": "                if remaining > 0:",
+    "replace": "                if remaining > -1e9:",
     "why": "execute_when_approved stops at its timeout (async)",
     "nth": 1
   },
@@ -417,17 +417,17 @@
   {
     "id": "approval-outcome-unknown-sync",
     "file": "src/apexai_comms/client.py",
-    "find": "                if _outcome_unknown(current):",
-    "replace": "                if False:",
-    "why": "an approval spent with its outcome unknown is reported as such",
+    "find": "                if not leaves_the_outcome_open(error, begun=begun):",
+    "replace": "                if True:",
+    "why": "a failed execution that may have run is looked up, not raised as it is (sync)",
     "nth": 0
   },
   {
     "id": "approval-outcome-unknown-async",
     "file": "src/apexai_comms/client.py",
-    "find": "                if _outcome_unknown(current):",
-    "replace": "                if False:",
-    "why": "the async client reports it too",
+    "find": "                if not leaves_the_outcome_open(error, begun=begun):",
+    "replace": "                if True:",
+    "why": "a failed execution that may have run is looked up, not raised as it is (async)",
     "nth": 1
   },
   {
@@ -954,16 +954,16 @@
   {
     "id": "begun-at-the-deadline",
     "file": "src/apexai_comms/client.py",
-    "find": "                if remaining <= 0 and isinstance(waiting, IdempotencyInProgressError):",
-    "replace": "                if False:",
+    "find": "                if not begun:",
+    "replace": "                if True:",
     "why": "an execution that has begun is never called undecided (sync)",
     "nth": 0
   },
   {
     "id": "begun-at-the-deadline-async",
     "file": "src/apexai_comms/client.py",
-    "find": "                if remaining <= 0 and isinstance(waiting, IdempotencyInProgressError):",
-    "replace": "                if False:",
+    "find": "                if not begun:",
+    "replace": "                if True:",
     "why": "an execution that has begun is never called undecided (async)",
     "nth": 1
   },
@@ -1192,5 +1192,175 @@
     "find": "            if len(held) != 1:",
     "replace": "            if False:",
     "why": "a correction of the contract's text ends with the words it corrects"
+  },
+  {
+    "id": "approval-keeps-the-cause-sync",
+    "file": "src/apexai_comms/client.py",
+    "find": "            raise said from failure",
+    "replace": "            raise said from None",
+    "why": "the first error stays the cause of an unknown outcome (sync)",
+    "nth": 0
+  },
+  {
+    "id": "approval-keeps-the-cause-async",
+    "file": "src/apexai_comms/client.py",
+    "find": "            raise said from failure",
+    "replace": "            raise said from None",
+    "why": "the first error stays the cause of an unknown outcome (async)",
+    "nth": 1
+  },
+  {
+    "id": "outcome-unused-is-not-unknown",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        return failure if unused else None",
+    "replace": "        return None",
+    "why": "an approval nothing used is never an unknown outcome"
+  },
+  {
+    "id": "outcome-used-is-not-unused",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        unused = approval.status in _UNUSED and",
+    "replace": "        unused = True and",
+    "why": "an approval that is used and has no outcome is not called unused"
+  },
+  {
+    "id": "outcome-of-a-running-execution",
+    "file": "src/apexai_comms/_following.py",
+    "find": " and not isinstance(failure, IdempotencyInProgressError)",
+    "replace": "",
+    "why": "an execution still running has begun, although its approval is not used yet"
+  },
+  {
+    "id": "outcome-reads-bounded",
+    "file": "src/apexai_comms/_following.py",
+    "find": "MAX_OUTCOME_READS = 4",
+    "replace": "MAX_OUTCOME_READS = 1000",
+    "why": "an outcome that never comes is not asked for forever"
+  },
+  {
+    "id": "outcome-read-again",
+    "file": "src/apexai_comms/_following.py",
+    "find": "MAX_OUTCOME_READS = 4",
+    "replace": "MAX_OUTCOME_READS = 1",
+    "why": "an outcome that is not there yet is asked for again"
+  },
+  {
+    "id": "outcome-deadline",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        if not reads_left or now >= deadline:",
+    "replace": "        if not reads_left:",
+    "why": "looking for an outcome ends at the deadline"
+  },
+  {
+    "id": "outcome-wait-within-the-deadline",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        yield sleep(min(max(poll_interval, MIN_APPROVAL_POLL), deadline - now))",
+    "replace": "        yield sleep(max(poll_interval, MIN_APPROVAL_POLL))",
+    "why": "no wait for an outcome goes past the deadline"
+  },
+  {
+    "id": "outcome-wait-floor",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        yield sleep(min(max(poll_interval, MIN_APPROVAL_POLL), deadline - now))",
+    "replace": "        yield sleep(min(poll_interval, deadline - now))",
+    "why": "a tiny poll_interval cannot make the look for an outcome spin"
+  },
+  {
+    "id": "outcome-lookup-fails",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        except CommsError:\n            break",
+    "replace": "        except CommsError:\n            raise",
+    "why": "an approval that cannot be read is an unknown outcome, not the look's own error"
+  },
+  {
+    "id": "outcome-executed",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        if outcome == \"executed\":",
+    "replace": "        if False:",
+    "why": "an action that ran is never called refused"
+  },
+  {
+    "id": "outcome-refusal-keeps-its-error",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        if isinstance(failure, ApiError) and failure.code == code:",
+    "replace": "        if False:",
+    "why": "a refusal that arrived is raised as it came"
+  },
+  {
+    "id": "outcome-invalid-after-a-lost-answer",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        if isinstance(failure, ConfirmationInvalidError) and not _may_have_run(failure):",
+    "replace": "        if isinstance(failure, ConfirmationInvalidError):",
+    "why": "a lost attempt that ran is not hidden by confirmation_invalid"
+  },
+  {
+    "id": "outcome-never-left",
+    "file": "src/apexai_comms/_following.py",
+    "find": "            doubtful = failure.kind != \"connect\"",
+    "replace": "            doubtful = True",
+    "why": "a request that never left is not looked up"
+  },
+  {
+    "id": "outcome-earlier-attempts",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        failure = failure.earlier",
+    "replace": "        failure = None",
+    "why": "an earlier attempt whose answer was lost is not forgotten"
+  },
+  {
+    "id": "outcome-never-finished",
+    "file": "src/apexai_comms/_following.py",
+    "find": "(\"idempotency_in_progress\", \"idempotency_conflict\")",
+    "replace": "(\"idempotency_in_progress\",)",
+    "why": "idempotency_conflict can hide an execution that never finished"
+  },
+  {
+    "id": "outcome-clear-refusal",
+    "file": "src/apexai_comms/_following.py",
+    "find": " and failure.code != \"temporarily_unavailable\"",
+    "replace": "",
+    "why": "an answer that says nothing ran is not looked up"
+  },
+  {
+    "id": "outcome-had-begun",
+    "file": "src/apexai_comms/_following.py",
+    "find": "    return begun or isinstance(",
+    "replace": "    return isinstance(",
+    "why": "an execution that had begun is not forgotten when the next request fails"
+  },
+  {
+    "id": "outcome-unreadable-answer",
+    "file": "src/apexai_comms/_following.py",
+    "find": "    if isinstance(failure, ResponseValidationError):\n        return False\n",
+    "replace": "",
+    "why": "an answer that cannot be read keeps its own error"
+  },
+  {
+    "id": "example-broke-off",
+    "file": "examples/reply_with_approval.py",
+    "find": "    except ApprovalOutcomeUnknownError:",
+    "replace": "    except ApprovalTimeoutError:",
+    "why": "the approval example ends with advice when the reply may have been sent"
+  },
+  {
+    "id": "example-was-sent",
+    "file": "examples/reply_with_approval.py",
+    "find": "    except ApprovalResultLostError:",
+    "replace": "    except ApprovalTimeoutError:",
+    "why": "the approval example says so when the reply was sent"
+  },
+  {
+    "id": "async-example-broke-off",
+    "file": "examples/async_reply_with_approval.py",
+    "find": "    except ApprovalOutcomeUnknownError:",
+    "replace": "    except ApprovalTimeoutError:",
+    "why": "the approval example ends with advice when the reply may have been sent"
+  },
+  {
+    "id": "async-example-was-sent",
+    "file": "examples/async_reply_with_approval.py",
+    "find": "    except ApprovalResultLostError:",
+    "replace": "    except ApprovalTimeoutError:",
+    "why": "the approval example says so when the reply was sent"
   }
 ]

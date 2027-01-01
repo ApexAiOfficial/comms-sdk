@@ -129,21 +129,41 @@ class WebhookVerificationError(CommsError):
 
 
 class ApprovalOutcomeUnknownError(CommsError):
-    """The approved action failed after its approval was spent, or had begun and not ended when the
+    """The approved action failed after its approval was used, or had begun and not ended when the
     time was up: it may have run.
 
     Do not prepare it again before checking: read the conversation or the communication (the
     approval's ``conversation_id`` or ``communication_id``) to see whether it happened. ``approval``
-    is the ``ApprovalResource`` as the server reports it, ``None`` if it could not be read.
+    is the ``ApprovalResource`` as the server reports it, ``None`` if it could not be read. The
+    failure itself is ``__cause__``.
     """
 
     def __init__(self, confirmation_id: str, approval: Any) -> None:
-        super().__init__(
-            f"approval {confirmation_id} was spent but its outcome is unknown: check whether the "
-            "action happened before preparing it again"
-        )
+        used = getattr(approval, "status", None) == "executed"
+        super().__init__(self._text(confirmation_id, used))
         self.confirmation_id = confirmation_id
         self.approval = approval
+
+    def _text(self, confirmation_id: str, used: bool) -> str:
+        return (
+            f"approval {confirmation_id} {'was' if used else 'may have been'} used and its outcome "
+            "is unknown: check whether the action happened before preparing it again"
+        )
+
+
+class ApprovalResultLostError(ApprovalOutcomeUnknownError):
+    """The approved action ran, as its approval says, but its result did not arrive.
+
+    Do not prepare it again. Read the conversation or the communication to see what it did, such as
+    a message's delivery. It is an ``ApprovalOutcomeUnknownError``, so code that catches that one
+    and checks first is right for this too.
+    """
+
+    def _text(self, confirmation_id: str, used: bool) -> str:
+        return (
+            f"approval {confirmation_id} was used and its action ran, but the result did not "
+            "arrive: do not prepare it again, read what it did"
+        )
 
 
 class ApprovalTimeoutError(CommsError):
@@ -166,7 +186,8 @@ class ApiError(CommsError):
 
     ``code`` is the contract's error code (``None`` only when the answer was not the API's own
     error shape, for example from a proxy). ``retry_after`` is the ``Retry-After`` header in
-    seconds, when the server sent one.
+    seconds, when the server sent one. ``status`` is the HTTP status of the answer that told it:
+    200 for a refusal that ``execute_when_approved`` learned by reading the approval.
     """
 
     def __init__(
@@ -252,8 +273,8 @@ class ConfirmationInvalidError(ApiError):
     """``confirmation_invalid``: the token or approval is unknown, spent, expired, or was issued for
     another request or key.
 
-    Before preparing again, read the approval (``confirmations_get``): if its ``outcome`` is
-    ``unknown``, the action failed after the approval was spent and may have run.
+    Before preparing again, read the approval (``confirmations_get``): if its ``status`` is
+    ``executed`` and its ``outcome`` is ``unknown`` or empty, the action may have run.
     ``execute_when_approved`` does this check itself and raises ``ApprovalOutcomeUnknownError``."""
 
 
@@ -430,6 +451,7 @@ __all__ = [
     "ApprovalOutcomeUnknownError",
     "ApprovalPendingError",
     "ApprovalQueueFullError",
+    "ApprovalResultLostError",
     "ApprovalStaleError",
     "ApprovalTimeoutError",
     "AuthenticationError",

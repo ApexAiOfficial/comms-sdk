@@ -3,6 +3,26 @@
 All notable changes to `apexai-comms`, the Python client for Comms Bot. Versions follow semantic
 versioning, and each names the API contract it is built from.
 
+## 0.2.1 (2027-01-01)
+
+Built from API contract 1.15.2, as 0.2.0.
+
+- `execute_when_approved` now raises `ApprovalOutcomeUnknownError` for every approved action that may have
+  run. In 0.2.0 the first `internal_error`, `provider_failure` or lost answer came through as it was. The
+  client now reads the approval after such a failure, in both clients, and never runs the action again:
+  - Nobody can say whether it ran: `ApprovalOutcomeUnknownError`, with the first error as `__cause__`.
+    Also when the approval cannot be read.
+  - It ran, and only the result is missing: the new `ApprovalResultLostError`. It is a kind of
+    `ApprovalOutcomeUnknownError`, so code that catches that one needs no change.
+  - It was refused: the error of that refusal.
+  - The approval was not used, so nothing had run: the first error, as before.
+- An approval that is used and has no outcome yet is read again a few times, within `timeout`. Before, a
+  `confirmation_invalid` in that state was raised as it was, although the action could have run.
+- The examples `reply_with_approval.py` and `async_reply_with_approval.py` end with advice in these cases,
+  not with a traceback.
+- The README says that a list can change while you walk it, and how to read the older messages of one
+  conversation.
+
 ## 0.2.0 (2027-01-01)
 
 The first public release, built from API contract 1.15.2. It works with a server of contract 1.11 or a

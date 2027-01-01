@@ -124,6 +124,30 @@ def test_an_approval_that_was_overtaken_sends_nothing(
 
 
 @pytest.mark.parametrize("name", ["reply_with_approval", "async_reply_with_approval"])
+@pytest.mark.parametrize(
+    "outcome,said",
+    [
+        ("unknown", "may have been sent: read the conversation first"),
+        (None, "may have been sent: read the conversation first"),
+        ("executed", "it was sent, but the answer was lost"),
+    ],
+)
+def test_an_approved_reply_that_broke_off_ends_with_advice(
+    server: StrictServer,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    outcome: str | None,
+    said: str,
+) -> None:
+    World(server, agent=True).broke = (outcome,)
+    shown = output(capsys, name, CHAT, "It ships today.")
+    assert said in shown and "nothing was sent" not in shown and "accepted" not in shown
+    # Once while it waited for the person, and once for real.
+    assert len(server.called("confirmations_execute")) == 2
+    assert server.violations == []
+
+
+@pytest.mark.parametrize("name", ["reply_with_approval", "async_reply_with_approval"])
 def test_another_conflict_is_not_taken_for_a_changed_conversation(
     server: StrictServer, capsys: pytest.CaptureFixture[str], name: str
 ) -> None:

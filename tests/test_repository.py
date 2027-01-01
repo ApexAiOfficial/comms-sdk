@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import re
 import shutil
 import subprocess
@@ -160,23 +161,52 @@ def _tracked() -> list[Path]:
     return [p for p in ROOT.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
 
 
-#: The service's repository has a name of its own, written here in halves. Ours is "Comms Bot".
-_ITS_REPOSITORY = re.compile("comms" + "[-_]" + "bot", re.IGNORECASE)
-#: Text of the published contract, which is copied as it is, and the docstrings made from it.
-_FROM_THE_CONTRACT: tuple[str, ...] = (
-)  # fmt: skip
+#: Names that no public file may hold, as sha256 digests of each in lower case with "-" between its
+#: words. Digests, so that this file does not tell them.
+_PRIVATE_NAMES = {
+    "ae18f919d5c0e423d4af5c0c83c807fd78c2d0bc7d778f0549a543f1b2247a44",
+}
 
 
-def test_no_file_or_file_name_holds_the_name_of_the_services_repository() -> None:
+def _digest(name: str) -> str:
+    return hashlib.sha256(name.encode()).hexdigest()
+
+
+def _private_lines(text: str) -> list[int]:
+    """The lines that hold a private name: whole words joined by ``-`` or ``_``, alone or inside a
+    longer name, in any case. Only the numbers, so that a failure does not print the name."""
+    found = []
+    for number, line in enumerate(text.splitlines(), 1):
+        for token in re.findall(r"[a-z0-9]+(?:[-_]+[a-z0-9]+)+", line.lower()):
+            words = re.split(r"[-_]+", token)
+            ends = range(2, len(words) + 1)
+            names = {"-".join(words[start:end]) for end in ends for start in range(end - 1)}
+            if any(_digest(name) in _PRIVATE_NAMES for name in names):
+                found.append(number)
+    return found
+
+
+def test_no_file_or_file_name_holds_a_private_name() -> None:
     for path in _tracked():
         name = path.relative_to(ROOT).as_posix()
-        assert not _ITS_REPOSITORY.search(name), name
-        if name not in _FROM_THE_CONTRACT:
-            found = _ITS_REPOSITORY.search(path.read_text(encoding="utf-8"))
-            assert found is None, f"{name}: {found}"
-    for wrong in ("comms" + "-bot", "COMMS" + "_BOT_DIR", "Comms" + "_bot"):
-        assert _ITS_REPOSITORY.search(wrong)
-    assert not _ITS_REPOSITORY.search("Comms Bot")
+        in_its_name = bool(_private_lines(name))
+        assert not in_its_name, f"{name}: its name"
+        lines = _private_lines(path.read_text(encoding="utf-8"))
+        assert lines == [], f"{name}: lines {lines}"
+
+
+def test_the_private_name_check_notices_each_spelling(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A public name stands in for the private ones."""
+    assert _PRIVATE_NAMES and all(re.fullmatch(r"[0-9a-f]{64}", d) for d in _PRIVATE_NAMES)
+    assert _private_lines("Comms Bot, comms-sdk, comms_plugin and apexai-comms") == []
+    monkeypatch.setattr(sys.modules[__name__], "_PRIVATE_NAMES", {_digest("comms-sdk")})
+    for wrong in (
+        "comms-sdk", "comms_sdk", "COMMS_SDK_DIR", "Comms-Sdk", "my-comms_sdk-v2", "comms__sdk",
+        "https://github.com/ApexAiOfficial/comms-sdk.git", "src/comms_sdk/main.py", "`comms-sdk`s",
+    ):  # fmt: skip
+        assert _private_lines(f"fine\n{wrong}\n") == [2], wrong
+    for fine in ("Comms SDK", "comms sdk", "comms-sdks", "telecomms-sdk", "comms-the-sdk"):
+        assert _private_lines(fine) == [], fine
 
 
 #: The only hosts a file may name: reserved names nobody can own, this machine, and public pages.

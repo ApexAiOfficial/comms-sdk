@@ -16,7 +16,7 @@ with CommsClient() as client:  # reads COMMS_API_KEY and COMMS_API_URL
         print(item.conversation_id, item.channel, item.may_reply)
 ```
 
-**Version 0.2.0**, built from API contract 1.15.2. Python 3.11 or newer. Apache-2.0.
+**Version 0.2.1**, built from API contract 1.15.2. Python 3.11 or newer. Apache-2.0.
 
 Comms is an **invitation-only beta**. To ask for an invitation, write to support@apexaiofficial.com.
 This package holds only the client: it calls the service over HTTPS and contains none of it.
@@ -102,13 +102,13 @@ The Beta plan is free during the beta and includes access to the API.
 ## Install
 
 ```console
-pip install "git+https://github.com/ApexAiOfficial/comms-sdk@v0.2.0"
+pip install "git+https://github.com/ApexAiOfficial/comms-sdk@v0.2.1"
 ```
 
 The tag keeps you on one version until you choose another. To use it in `requirements.txt`:
 
 ```text
-apexai-comms @ git+https://github.com/ApexAiOfficial/comms-sdk@v0.2.0
+apexai-comms @ git+https://github.com/ApexAiOfficial/comms-sdk@v0.2.1
 ```
 
 ## Quick start
@@ -389,6 +389,12 @@ Good to know:
 - `ApprovalTimeoutError` means that nothing ran.
 - `ApprovalOutcomeUnknownError` means that it failed after the approval was used, or had begun and not
   ended when your time was up. It may have run: read the conversation before you prepare it again.
+- After an `internal_error`, a `provider_failure` or a lost answer, `execute_when_approved` reads the
+  approval to learn what happened. If the action ran, it raises `ApprovalResultLostError`, which is a
+  kind of `ApprovalOutcomeUnknownError`: do not prepare it again. If the action was refused, it raises
+  the error of that refusal. If the approval was not used, nothing had run, and you get the first error:
+  call it again with the same approval, not a new one. If the approval gives no answer, or cannot be
+  read, it is an `ApprovalOutcomeUnknownError`.
 - An approval is good for one run. The client never runs it a second time.
 - `autonomy_pause` stops the workspace's AI at once. Only a person can start it again.
 
@@ -601,6 +607,10 @@ for conversation in client.iter_conversations_list(status="open", max_items=500)
   in a row, a `CommsError` is raised.
 - Each page is one request for the [rate limits](#rate-limits).
 - To go page by page yourself, call `conversations_list` and pass its `next_cursor` back as `cursor`.
+- For the older messages of one conversation, call `conversations_get` again with `messages_cursor` set to
+  the last answer's `next_messages_cursor`, until that is `None`.
+- A list can change while you walk it, so an entry can be missed, or come twice in a list that is paged by
+  number (contacts and the audit log): keep the ids you have seen.
 
 ## Retries and idempotency
 
@@ -735,7 +745,8 @@ These do not come from an error code:
 | `ResponseValidationError` | The answer is not what the contract says. The action itself may have run |
 | `ResponseTooLargeError` | The answer is larger than `max_response_bytes`. A kind of `ResponseValidationError` |
 | `ApprovalTimeoutError` | Nobody decided in time. Nothing ran, and the approval still waits |
-| `ApprovalOutcomeUnknownError` | An approved action failed after its approval was used, or had begun and not ended in time. It may have run |
+| `ApprovalOutcomeUnknownError` | An approved action failed after its approval was used, or had begun and not ended in time. It may have run. `approval` is the approval, `None` if it could not be read |
+| `ApprovalResultLostError` | An approved action ran, but its result did not arrive. A kind of `ApprovalOutcomeUnknownError` |
 | `DeliveryTimeoutError` | A message had no final state in time. `last` is the last one seen. For a Telegram Business reply followed by its id, [pass the reply instead](#sending-and-delivery) |
 | `UnknownStateError` | The API gave a state this version does not know. It is not guessed |
 | `WebhookVerificationError` | A webhook is not genuine, too old, or not an event. `reason` says which |

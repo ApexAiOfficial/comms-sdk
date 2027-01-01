@@ -17,14 +17,14 @@ from ._base import (
     is_plain_http,
     secret_key,
 )
+from ._following import follow_failed_execution, leaves_the_outcome_open
 from ._helpers import AsyncHelpers, SyncHelpers
+from ._steps import adrive, drive
 from .errors import (
     ApiError,
-    ApprovalOutcomeUnknownError,
     ApprovalPendingError,
     ApprovalTimeoutError,
     CommsError,
-    ConfirmationInvalidError,
     IdempotencyInProgressError,
 )
 
@@ -52,10 +52,6 @@ def _next_wait(waiting: ApiError, poll_interval: float, remaining: float) -> flo
     ``Retry-After: 0`` cannot spin, and never past the deadline."""
     wait = waiting.retry_after if waiting.retry_after is not None else poll_interval
     return min(max(wait, MIN_APPROVAL_POLL), remaining)
-
-
-def _outcome_unknown(approval: models.ApprovalResource) -> bool:
-    return approval.outcome == "unknown"
 
 
 class CommsClient(SyncHelpers):
@@ -143,34 +139,49 @@ class CommsClient(SyncHelpers):
         ``conversation_version_conflict``. After each of these three nothing was sent; after the
         last two, read the conversation again and prepare a new action.
 
-        Executing is safe to repeat: the confirmation id is its idempotency key. If the execution
-        failed after the approval was spent, or had begun and not ended when the time was up, this
-        raises ``ApprovalOutcomeUnknownError``: the action may have run, so check before preparing
-        it again.
+        The confirmation id is the execution's idempotency key, so it runs once. If the execution
+        fails and may have run (``internal_error``, ``provider_failure``, a lost answer), this does
+        not execute again: it reads the approval and raises what that says.
+
+        * ``ApprovalOutcomeUnknownError``: nobody can say whether it ran. Check before preparing it
+          again. Also when it had begun and not ended when the time was up, and when the approval
+          could not be read. While the approval is used but has no outcome yet, it is read again
+          every ``poll_interval`` seconds, three times at most and within ``timeout``.
+        * ``ApprovalResultLostError``, a kind of the above: it ran, and only its result is missing.
+        * The refusal, as the error class of its code: the service refused the action.
+        * The failure itself: the approval was not used, so nothing had run. Call this again with
+          the same approval, not a new one: then a request that is only late cannot run twice.
         """
         _check_wait(timeout, poll_interval)
         confirmation_id = confirmation_id_of(approval)
         deadline = self._clock() + timeout
+        begun = False
         while True:
+            failure: CommsError
             try:
                 return self.confirmations_execute(confirmation_id)
             except _STILL_WAITING as waiting:
                 remaining = deadline - self._clock()
-                if remaining <= 0 and isinstance(waiting, IdempotencyInProgressError):
-                    # It has begun, so a person did decide, and nobody can say yet how it ends.
-                    try:
-                        begun = self.confirmations_get(confirmation_id)
-                    except CommsError:
-                        begun = None
-                    raise ApprovalOutcomeUnknownError(confirmation_id, begun) from waiting
-                if remaining <= 0:
+                begun = isinstance(waiting, IdempotencyInProgressError)
+                if remaining > 0:
+                    self._sleep(_next_wait(waiting, poll_interval, remaining))
+                    continue
+                if not begun:
                     raise ApprovalTimeoutError(confirmation_id, timeout) from waiting
-                self._sleep(_next_wait(waiting, poll_interval, remaining))
-            except ConfirmationInvalidError as invalid:
-                current = self.confirmations_get(confirmation_id)
-                if _outcome_unknown(current):
-                    raise ApprovalOutcomeUnknownError(confirmation_id, current) from invalid
-                raise
+                failure = waiting  # a person did decide, and nobody can say yet how it ends
+            except CommsError as error:
+                if not leaves_the_outcome_open(error, begun=begun):
+                    raise
+                failure = error
+            said = drive(
+                self,
+                follow_failed_execution(
+                    confirmation_id, failure, deadline=deadline, poll_interval=poll_interval
+                ),
+            )
+            if said is failure:
+                raise failure
+            raise said from failure
 
 
 class AsyncCommsClient(AsyncHelpers):
@@ -244,23 +255,30 @@ class AsyncCommsClient(AsyncHelpers):
         _check_wait(timeout, poll_interval)
         confirmation_id = confirmation_id_of(approval)
         deadline = self._clock() + timeout
+        begun = False
         while True:
+            failure: CommsError
             try:
                 return await self.confirmations_execute(confirmation_id)
             except _STILL_WAITING as waiting:
                 remaining = deadline - self._clock()
-                if remaining <= 0 and isinstance(waiting, IdempotencyInProgressError):
-                    # It has begun, so a person did decide, and nobody can say yet how it ends.
-                    try:
-                        begun = await self.confirmations_get(confirmation_id)
-                    except CommsError:
-                        begun = None
-                    raise ApprovalOutcomeUnknownError(confirmation_id, begun) from waiting
-                if remaining <= 0:
+                begun = isinstance(waiting, IdempotencyInProgressError)
+                if remaining > 0:
+                    await self._sleep(_next_wait(waiting, poll_interval, remaining))
+                    continue
+                if not begun:
                     raise ApprovalTimeoutError(confirmation_id, timeout) from waiting
-                await self._sleep(_next_wait(waiting, poll_interval, remaining))
-            except ConfirmationInvalidError as invalid:
-                current = await self.confirmations_get(confirmation_id)
-                if _outcome_unknown(current):
-                    raise ApprovalOutcomeUnknownError(confirmation_id, current) from invalid
-                raise
+                failure = waiting  # a person did decide, and nobody can say yet how it ends
+            except CommsError as error:
+                if not leaves_the_outcome_open(error, begun=begun):
+                    raise
+                failure = error
+            said = await adrive(
+                self,
+                follow_failed_execution(
+                    confirmation_id, failure, deadline=deadline, poll_interval=poll_interval
+                ),
+            )
+            if said is failure:
+                raise failure
+            raise said from failure
