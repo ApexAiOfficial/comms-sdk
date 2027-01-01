@@ -1,15 +1,32 @@
-"""Following something to its end: an approval until it is decided, a message until its fate is
-known. Both only read: neither executes an approval nor sends anything again."""
+"""Following something to its end: an approval until it is decided, its execution until it has run
+or the server says what became of it, a message until its fate is known. Only ``follow_execution``
+acts, under the approval's own idempotency key; the others only read."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import IntEnum
 from typing import Literal, cast, get_args
 
+from . import _operations as ops
 from . import models
-from ._base import confirmation_id_of
-from ._steps import Steps, Waits, read_clock, sleep
-from .errors import ApprovalTimeoutError, DeliveryTimeoutError, UnknownStateError
+from ._base import MIN_APPROVAL_POLL, Until, confirmation_id_of
+from ._steps import Step, Steps, Waits, read_clock, sleep
+from .errors import (
+    ERROR_CLASSES,
+    ApiError,
+    ApprovalOutcomeUnknownError,
+    ApprovalPendingError,
+    ApprovalResultLostError,
+    ApprovalTimeoutError,
+    CommsError,
+    ConfirmationInvalidError,
+    DeliveryTimeoutError,
+    IdempotencyInProgressError,
+    NetworkError,
+    ResponseValidationError,
+    UnknownStateError,
+)
 
 ApprovalRef = str | models.PendingApproval | models.ApprovalResource
 ApprovalState = Literal["approved", "declined", "expired", "executed"]
@@ -76,6 +93,187 @@ def follow_approval(
         if wait is None:
             raise ApprovalTimeoutError(confirmation_id, timeout)
         yield sleep(wait)
+
+
+#: While these answer, no person has decided or the first execution has not finished: ask again.
+_STILL_WAITING = (ApprovalPendingError, IdempotencyInProgressError)
+#: How often an approval is read after its action failed, while the server cannot say how it ended.
+MAX_OUTCOME_READS = 4
+#: The seconds one look at the approval gets even when the time is up: without it nobody would learn
+#: what an execution did that failed at the end.
+LAST_LOOK = 5.0
+#: The states of an approval that was not executed and never can be any more: the error code the
+#: service answers an execution with then, and what that means.
+_NEVER_EXECUTED = {
+    "declined": ("approval_declined", "a person declined the action: its approval says so"),
+    "expired": ("confirmation_invalid", "the approval expired before it was used: nothing ran"),
+}
+#: The codes with which the service itself says that an execution failed and is over.
+_ENDED_BY_THE_SERVICE = frozenset({"internal_error", "provider_failure"})
+
+
+class Doubt(IntEnum):
+    """What the attempts of one execution leave open. The worst of them counts, however it ended."""
+
+    NONE = 0
+    """None ran anything: it never left, or the service refused it."""
+    ENDED = 1
+    """One may have run the action, and is over: the service said so (``_ENDED_BY_THE_SERVICE``)."""
+    OPEN = 2
+    """One got no answer from the service, or the first execution had not finished: it may have run
+    the action, and it may still do so."""
+
+
+def doubt_about(failure: CommsError | None) -> Doubt:
+    """The worst of the attempt that ended in ``failure`` and the earlier ones of the same call.
+
+    ``idempotency_conflict`` is no refusal here: it is also the answer after an execution that never
+    finished. Any other server error, with a code or without, may come from something in between,
+    which says nothing about the service.
+    """
+    worst = Doubt.NONE
+    while failure is not None:
+        if isinstance(failure, NetworkError):
+            worst = max(worst, Doubt.NONE if failure.kind == "connect" else Doubt.OPEN)
+        elif isinstance(failure, ApiError):
+            if failure.code in ("idempotency_in_progress", "idempotency_conflict"):
+                worst = Doubt.OPEN
+            elif failure.code in _ENDED_BY_THE_SERVICE:
+                worst = max(worst, Doubt.ENDED)
+            elif failure.status >= 500 and failure.code != "temporarily_unavailable":
+                worst = Doubt.OPEN
+        failure = failure.earlier
+    return worst
+
+
+def _next_wait(waiting: CommsError, poll_interval: float, remaining: float) -> float:
+    """The server's ``Retry-After`` (or ``poll_interval``), at least ``MIN_APPROVAL_POLL`` so a
+    ``Retry-After: 0`` cannot spin, and never past the deadline."""
+    asked = waiting.retry_after if isinstance(waiting, ApiError) else None
+    return min(max(poll_interval if asked is None else asked, MIN_APPROVAL_POLL), remaining)
+
+
+def _execute(confirmation_id: str, until: Until) -> Step:
+    path = {"confirmation_id": confirmation_id}
+    return lambda client: client._call(
+        ops.CONFIRMATIONS_EXECUTE, path=path, query={}, body=None, until=until
+    )
+
+
+def _look_up(confirmation_id: str, until: Until) -> Step:
+    path = {"confirmation_id": confirmation_id}
+    return lambda client: client._call(
+        ops.CONFIRMATIONS_GET, path=path, query={}, body=None, until=until
+    )
+
+
+def follow_execution(
+    confirmation_id: str, *, timeout: float, poll_interval: float
+) -> Steps[models.ConfirmationExecution]:
+    """Execute an approval once a person has given it, and raise what became of it if that fails.
+
+    Every attempt of the whole call counts, not only the last one: an early attempt that got no
+    answer may run the action after later ones were refused.
+    """
+    now = yield read_clock
+    deadline = now + timeout
+    doubt = Doubt.NONE
+    while True:
+        failure: CommsError
+        try:
+            done: models.ConfirmationExecution = yield _execute(
+                confirmation_id, Until(deadline, cuts=False)
+            )
+        except CommsError as error:
+            failure = error
+        else:
+            return done
+        doubt = max(doubt, doubt_about(failure))
+        now = yield read_clock
+        if not isinstance(failure, _STILL_WAITING) or now >= deadline:
+            break
+        yield sleep(_next_wait(failure, poll_interval, deadline - now))
+    said = failure
+    if isinstance(failure, ResponseValidationError):
+        pass  # the action ran, and the error says so
+    elif doubt or isinstance(failure, ConfirmationInvalidError):
+        said = yield from _what_became_of_it(
+            confirmation_id, failure, doubt, deadline=deadline, poll_interval=poll_interval
+        )
+    if said is not failure:
+        raise said from failure
+    if isinstance(failure, ApprovalPendingError):
+        raise ApprovalTimeoutError(confirmation_id, timeout) from failure
+    raise failure
+
+
+def _what_became_of_it(
+    confirmation_id: str,
+    failure: CommsError,
+    doubt: Doubt,
+    *,
+    deadline: float,
+    poll_interval: float,
+) -> Steps[CommsError]:
+    """The error a failed execution comes to: ``failure`` itself, or what the approval says.
+
+    An approval that does not say it is read again after ``poll_interval`` seconds, at most
+    ``MAX_OUTCOME_READS`` times in all and not after the deadline. Nobody can say then.
+    """
+    approval: models.ApprovalResource | None = None
+    for reads_left in reversed(range(MAX_OUTCOME_READS)):
+        now = yield read_clock
+        until = Until(max(deadline, now + LAST_LOOK), cuts=True)
+        try:
+            current: models.ApprovalResource = yield _look_up(confirmation_id, until)
+        except CommsError as error:
+            return ApprovalOutcomeUnknownError(confirmation_id, approval, lookup_error=error)
+        approval = current
+        said = _what_the_approval_says(current, failure, doubt)
+        if said is not None:
+            return said
+        now = yield read_clock
+        if not reads_left or now >= deadline:
+            break
+        yield sleep(min(max(poll_interval, MIN_APPROVAL_POLL), deadline - now))
+    return ApprovalOutcomeUnknownError(confirmation_id, approval)
+
+
+def _what_the_approval_says(
+    approval: models.ApprovalResource, failure: CommsError, doubt: Doubt
+) -> CommsError | None:
+    """The error the failed execution comes to; ``None`` while the server cannot say."""
+    outcome = approval.outcome
+    if outcome is None:
+        if approval.status in _NEVER_EXECUTED:
+            return _learned(approval, failure, *_NEVER_EXECUTED[approval.status])
+        # Not used. That settles it only when no attempt can use it any more.
+        unused = approval.status in ("pending", "approved")
+        return failure if unused and doubt is not Doubt.OPEN else None
+    if outcome == "executed":
+        # Also after ``confirmation_invalid`` alone: an earlier call ran it, and whoever asks again
+        # does not know that.
+        return ApprovalResultLostError(approval.confirmation_id, approval)
+    if outcome == "refused":
+        if isinstance(failure, ConfirmationInvalidError) and doubt is Doubt.NONE:
+            return failure  # it was used before this call, and nothing ran
+        message = "the approved action was refused: its approval says so"
+        return _learned(approval, failure, approval.outcome_code, message)
+    return ApprovalOutcomeUnknownError(approval.confirmation_id, approval)
+
+
+def _learned(
+    approval: models.ApprovalResource, failure: CommsError, code: str | None, message: str
+) -> CommsError:
+    """The error of ``code``, which the approval told and no answer carried; ``failure`` itself if
+    its own answer said the same."""
+    if code is not None and isinstance(failure, ApiError) and failure.code == code:
+        return failure
+    error = ERROR_CLASSES.get(code or "", ApiError)(
+        status=0, code=code, message=message, operation="confirmations_execute"
+    )
+    error.approval = approval
+    return error
 
 
 #: What to do when a Telegram Business reply that was followed by its id has no end there.

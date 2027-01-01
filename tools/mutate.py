@@ -50,7 +50,7 @@ SOONEST = (
 GUARDED_BY = {
     "webhooks.py": "test_webhooks.py",
     "worker.py": "test_helpers.py",
-    "_following.py": "test_helpers.py",
+    "_following.py": "test_approvals.py",
     "_helpers.py": "test_helpers.py",
     "_steps.py": "test_helpers.py",
     "scopes.py": "test_docs.py",
@@ -133,6 +133,10 @@ def main(argv: list[str] | None = None) -> int:
     if unknown:
         raise SystemExit(f"unknown mutants: {sorted(unknown)}")
     chosen = [m for m in mutants if not args.names or m["id"] in args.names]
+    for m in chosen:  # an entry that no longer fits the code stops the run before it begins
+        _apply(
+            (ROOT / m["file"]).read_text(encoding="utf-8"), m["find"], m["replace"], m.get("nth")
+        )
     with tempfile.TemporaryDirectory(prefix="apexai-comms-mutants-") as scratch:
         copies: queue.Queue[Path] = queue.Queue()
         for number in range(max(1, args.jobs)):

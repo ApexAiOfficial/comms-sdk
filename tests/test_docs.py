@@ -211,6 +211,44 @@ def test_the_approval_code_says_when_the_conversation_changed_meanwhile(
     assert f"read the conversation again: {code}" in shown and "accepted" not in shown
 
 
+@pytest.mark.parametrize(
+    "error,said",
+    [
+        ("ApprovalDeclinedError", "a person said no: nothing was sent"),
+        ("ConfirmationInvalidError", "expired or cannot be used any more: nothing was sent"),
+        ("ResponseValidationError", "it was sent, but the answer cannot be read"),
+        ("ApprovalResultLostError", "do not prepare it again before: approval 1 was used"),
+        ("ApprovalOutcomeUnknownError", "do not prepare it again before: approval 1 may have"),
+    ],
+)
+def test_the_approval_code_has_an_answer_to_every_end(
+    server: StrictServer,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    error: str,
+    said: str,
+) -> None:
+    cls = getattr(apexai_comms, error)
+    if issubclass(cls, apexai_comms.ApiError):
+        raised = cls(status=0, code=None, message="", operation="")
+    elif cls is apexai_comms.ResponseValidationError:
+        raised = cls("not JSON", operation="")
+    else:
+        raised = cls("1", None)
+
+    def ends(*_args: object, **_options: object) -> None:
+        raise raised
+
+    documented(monkeypatch, server, SECRET)
+    World(server, agent=True)
+    monkeypatch.setattr(CommsClient, "execute_when_approved", ends)
+    [source] = [source for _, source in BLOCKS if "client.execute_when_approved(" in source]
+    given = {"conversation_id": CHAT, "text": "It ships today.", "version": 4}
+    with CommsClient() as client:
+        exec(source, {"client": client, **given})  # noqa: S102
+    assert said in capsys.readouterr().out
+
+
 def test_no_text_says_that_a_key_changes_a_contacts_time_zone() -> None:
     """The contract's own summary says so; the service refuses it to every key."""
     for client in (CommsClient, AsyncCommsClient):

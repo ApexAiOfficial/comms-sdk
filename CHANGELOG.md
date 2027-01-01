@@ -3,6 +3,46 @@
 All notable changes to `apexai-comms`, the Python client for Comms Bot. Versions follow semantic
 versioning, and each names the API contract it is built from.
 
+## 0.2.1 (2027-01-01)
+
+Built from API contract 1.15.2, as 0.2.0.
+
+**Upgrading from 0.2.0.** `execute_when_approved` now raises `ApprovalOutcomeUnknownError` whenever the
+action may have run or may still run. Before, it raised the error of the last attempt: `NetworkError`,
+`ProviderError`, `InternalServerError`, `ServiceUnavailableError`, `RateLimitError` or `ConflictError`. That
+error is now the `__cause__`. An approval whose action an earlier call has run already, and that the server
+therefore calls invalid, is now an `ApprovalResultLostError`, which is a kind of
+`ApprovalOutcomeUnknownError`, and no longer a `ConfirmationInvalidError`. Catch
+`ApprovalOutcomeUnknownError`, and read the conversation before you prepare the action again.
+
+- `execute_when_approved` no longer lets a failure pass for "nothing ran" when the action may have run or
+  may still run. If any attempt of the call got no answer, was still running, or ended with
+  `internal_error` or `provider_failure`, and no later one brings the result, it reads the approval. An
+  earlier attempt counts as much as the last one:
+  - Nobody can say whether it ran: `ApprovalOutcomeUnknownError`. Also when the approval is not used yet
+    but an attempt that got no answer can still arrive, and when the time is up after such an attempt,
+    where 0.2.0 raised `ApprovalTimeoutError`. `__cause__` is the error of the last execution, and its
+    `earlier` the one before. When the approval could not be read, the new `lookup_error` says why.
+  - It ran, and only the result is missing: the new `ApprovalResultLostError`. It is a kind of
+    `ApprovalOutcomeUnknownError`, so code that catches that one needs no change.
+  - It was refused: the error of that refusal. A person declined it: `ApprovalDeclinedError`. It expired
+    before it was used: `ConfirmationInvalidError`. The new `approval` of an `ApiError` is then the
+    approval that told it, and `status` is 0, because no answer of its own carried it.
+  - Nothing ran and no attempt can run it any more: the error of the execution, as before.
+- An approval that does not say yet what happened is read again a few times, within `timeout`. Before, it
+  was read once, and then the `confirmation_invalid` was raised although the action could have run.
+- `execute_when_approved` keeps to its `timeout`. A retry inside the client no longer waits past it.
+  Reading the approval gets only the time that is left, or 5 seconds if less is left. `AsyncCommsClient`
+  ends it then. In `CommsClient` that holds for each step of the request, from when it begins, so a
+  server that answers only a few bytes at a time can hold it longer. An execution that is under way is not
+  cut off: the client's own `timeout` applies to it.
+- A `Retry-After` date with a year that no date can hold is ignored. Some versions of Python
+  raised an `OverflowError` for it.
+- The examples `reply_with_approval.py` and `async_reply_with_approval.py` end with advice in these cases,
+  not with a traceback.
+- The README says that a list can change while you walk it, and how to read the older messages of one
+  conversation.
+
 ## 0.2.0 (2027-01-01)
 
 The first public release, built from API contract 1.15.2. It works with a server of contract 1.11 or a

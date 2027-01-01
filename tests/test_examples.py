@@ -17,7 +17,15 @@ from strict_server import StrictServer
 from test_webhooks import SECRET, body_of
 from world import CHAT, MAIL, World, documented
 
-from apexai_comms import ConflictError, webhooks
+from apexai_comms import (
+    AsyncCommsClient,
+    CommsClient,
+    CommsError,
+    ConfirmationInvalidError,
+    ConflictError,
+    ResponseValidationError,
+    webhooks,
+)
 
 EXAMPLES = sorted((ROOT / "examples").glob("*.py"))
 
@@ -124,14 +132,78 @@ def test_an_approval_that_was_overtaken_sends_nothing(
 
 
 @pytest.mark.parametrize("name", ["reply_with_approval", "async_reply_with_approval"])
+@pytest.mark.parametrize(
+    "outcome,said",
+    [
+        ("unknown", "may have been sent, or may still be: read the conversation first"),
+        (None, "may have been sent, or may still be: read the conversation first"),
+        ("executed", "it was sent, but the answer was lost"),
+    ],
+)
+def test_an_approved_reply_that_broke_off_ends_with_advice(
+    server: StrictServer,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    outcome: str | None,
+    said: str,
+) -> None:
+    World(server, agent=True).broke = (outcome,)
+    shown = output(capsys, name, CHAT, "It ships today.")
+    assert said in shown and "nothing was sent" not in shown and "accepted" not in shown
+    # Once while it waited for the person, and once for real.
+    assert len(server.called("confirmations_execute")) == 2
+    assert server.violations == []
+
+
+@pytest.mark.parametrize("name", ["reply_with_approval", "async_reply_with_approval"])
 def test_another_conflict_is_not_taken_for_a_changed_conversation(
     server: StrictServer, capsys: pytest.CaptureFixture[str], name: str
 ) -> None:
-    """Such as ``idempotency_conflict``, after which the reply may have been sent."""
-    World(server, agent=True).overtaken = "idempotency_conflict"
+    World(server, agent=True).overtaken = "conversation_owned_by_human"
     with pytest.raises(ConflictError):
         output(capsys, name, CHAT, "It ships today.")
-    assert "nothing was sent" not in capsys.readouterr().out
+    assert "it changed" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("name", ["reply_with_approval", "async_reply_with_approval"])
+def test_an_execution_that_never_finished_ends_with_advice(
+    server: StrictServer, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    """``idempotency_conflict``: the reply may have been sent, and the approval does not say so."""
+    World(server, agent=True).overtaken = "idempotency_conflict"
+    shown = output(capsys, name, CHAT, "It ships today.")
+    assert "may have been sent" in shown and "nothing was sent" not in shown
+
+
+@pytest.mark.parametrize("name", ["reply_with_approval", "async_reply_with_approval"])
+@pytest.mark.parametrize(
+    "error,said",
+    [
+        (
+            ConfirmationInvalidError(
+                status=0, code="confirmation_invalid", message="", operation=""
+            ),
+            "expired or cannot be used any more: nothing was sent",
+        ),
+        (ResponseValidationError("not JSON", operation=""), "it was sent, but the answer cannot"),
+    ],
+)
+def test_an_expired_approval_and_an_unreadable_answer_end_with_advice(
+    server: StrictServer,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    error: CommsError,
+    said: str,
+) -> None:
+    def ends(*_args: object, **_options: object) -> None:
+        raise error
+
+    World(server, agent=True)
+    for client in (CommsClient, AsyncCommsClient):
+        monkeypatch.setattr(client, "execute_when_approved", ends)
+    shown = output(capsys, name, CHAT, "It ships today.")
+    assert said in shown and "accepted" not in shown
 
 
 @pytest.mark.parametrize("name", ["hand_over_doubtful_email", "async_hand_over_doubtful_email"])

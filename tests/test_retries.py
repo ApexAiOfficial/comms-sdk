@@ -12,7 +12,7 @@ import httpx
 import pytest
 from conftest import FLAVOURS, UUID, FakeApi, answer, api_error, make_caller, sample
 
-from apexai_comms import errors
+from apexai_comms import _base, errors
 from apexai_comms._base import parse_retry_after, retry_delay, should_retry
 
 SMS = {"channel": "sms", "to": "+15550100", "body": "Hello"}
@@ -63,11 +63,23 @@ def flavour(request: pytest.FixtureRequest) -> str:
         ("Infinity", None),
         ("1e400", None),
         ("soon", None),
+        ("Tue, 01 Dec 99999999999999999999 12:00:00 GMT", None),  # no year a date can hold
+        ("Tue, 01 Dec 10000 12:00:00 GMT", None),
     ],
 )
 def test_retry_after_is_read_as_seconds_or_a_date(value: str | None, seconds: float | None) -> None:
     now = datetime(2026, 12, 1, 12, 0, 0, tzinfo=UTC)
     assert parse_retry_after(value, now=now) == seconds
+
+
+def test_a_date_that_overflows_is_no_date(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Which of two errors a year without end raises depends on the version of Python."""
+
+    def overflows(_text: str) -> datetime:
+        raise OverflowError("signed integer is greater than maximum")
+
+    monkeypatch.setattr(_base, "parsedate_to_datetime", overflows)
+    assert parse_retry_after("Tue, 01 Dec 3000000000 12:00:00 GMT") is None
 
 
 def test_the_wait_is_the_servers_unless_it_is_too_long() -> None:

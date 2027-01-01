@@ -6,7 +6,8 @@ the second time it is looked at; with ``confirms`` a reply needs the key's own c
 ``ruled_out`` is the rule that keeps programs from replying to either customer. ``doubted`` holds
 the conversations whose message the service itself doubts, each with its reason, as the service
 gives it: in the same ``may_reply``. ``overtaken`` is the code an approved action ends with when
-something changed before it ran.
+something changed before it ran. ``broke`` is what its approval says after it ended with
+``internal_error``: an outcome, or ``None`` for none yet.
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ class World:
         self.ruled_out: str | None = None
         self.doubted: dict[str, str] = {}
         self.overtaken: str | None = None
+        self.broke: tuple[str | None] | None = None
         self._looks = 0
         self._asked: Any = None
         for name in (
@@ -160,6 +162,9 @@ class World:
         return self._prepared("conversations_handoff", call)
 
     def _confirmations_get(self, _call: Call) -> Answer:
+        if self.broke is not None:
+            [outcome] = self.broke
+            return Answer(200, example("confirmations_get", status="executed", outcome=outcome))
         self._looks += 1
         status = "pending" if self._looks == 1 else "approved"
         return Answer(200, example("confirmations_get", status=status, outcome=None))
@@ -171,6 +176,8 @@ class World:
         self._looks = 0
         if self.overtaken is not None:
             return refusal(409, self.overtaken)
+        if self.broke is not None:
+            return refusal(500, "internal_error")
         action, conversation_id, body = self._asked
         reply = self._sent(conversation_id, body["body"]) if "body" in body else None
         nothing = {name: None for name in example("confirmations_execute") if name != "reply"}

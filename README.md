@@ -16,7 +16,7 @@ with CommsClient() as client:  # reads COMMS_API_KEY and COMMS_API_URL
         print(item.conversation_id, item.channel, item.may_reply)
 ```
 
-**Version 0.2.0**, built from API contract 1.15.2. Python 3.11 or newer. Apache-2.0.
+**Version 0.2.1**, built from API contract 1.15.2. Python 3.11 or newer. Apache-2.0.
 
 Comms is an **invitation-only beta**. To ask for an invitation, write to support@apexaiofficial.com.
 This package holds only the client: it calls the service over HTTPS and contains none of it.
@@ -102,13 +102,13 @@ The Beta plan is free during the beta and includes access to the API.
 ## Install
 
 ```console
-pip install "git+https://github.com/ApexAiOfficial/comms-sdk@v0.2.0"
+pip install "git+https://github.com/ApexAiOfficial/comms-sdk@v0.2.1"
 ```
 
 The tag keeps you on one version until you choose another. To use it in `requirements.txt`:
 
 ```text
-apexai-comms @ git+https://github.com/ApexAiOfficial/comms-sdk@v0.2.0
+apexai-comms @ git+https://github.com/ApexAiOfficial/comms-sdk@v0.2.1
 ```
 
 ## Quick start
@@ -339,10 +339,13 @@ With an agent key, prepare the action and run it once a person has said yes:
 ```python
 from apexai_comms import (
     ApprovalDeclinedError,
+    ApprovalOutcomeUnknownError,
     ApprovalStaleError,
     ApprovalTimeoutError,
+    ConfirmationInvalidError,
     ConfirmationRequiredError,
     ConflictError,
+    ResponseValidationError,
     models,
 )
 
@@ -358,10 +361,16 @@ except ConfirmationRequiredError:
         print("accepted:", done.reply.reply_id)
     except ApprovalDeclinedError:
         print("a person said no: nothing was sent")
+    except ConfirmationInvalidError:
+        print("the approval expired or cannot be used any more: nothing was sent")
     except (ApprovalStaleError, ConflictError) as changed:
         print("it changed meanwhile, read the conversation again:", changed.code)
     except ApprovalTimeoutError:
         print("nobody decided yet: nothing was sent, and the approval still waits")
+    except ApprovalOutcomeUnknownError as unknown:
+        print("read the conversation, and do not prepare it again before:", unknown)
+    except ResponseValidationError:
+        print("it was sent, but the answer cannot be read: do not send it again")
 ```
 
 To see the decision without running anything, use `wait_for_approval`. It tells every end apart:
@@ -386,9 +395,37 @@ Good to know:
   `ConflictError` with the code `conversation_version_conflict`. This is the most common case.
   `ApprovalStaleError` means that something else about the approved action has changed. Nothing was sent
   in either case: read the conversation again and prepare a new reply.
-- `ApprovalTimeoutError` means that nothing ran.
-- `ApprovalOutcomeUnknownError` means that it failed after the approval was used, or had begun and not
-  ended when your time was up. It may have run: read the conversation before you prepare it again.
+- `ApprovalTimeoutError` means that nothing ran, and that no request of this call is left that could
+  still run it.
+- `ApprovalOutcomeUnknownError` means that it may have run, or may still run. Read the conversation
+  before you prepare it again. `approval` is the approval as last read, and `lookup_error` says why it
+  could not be read. The failed execution's own error is `__cause__`.
+- If any attempt may have run the action (an `internal_error`, a `provider_failure`, a lost answer, an
+  execution that had not finished) and no later one brings the result, `execute_when_approved` reads the
+  approval to learn what happened:
+
+  | The approval says | You get |
+  | --- | --- |
+  | It ran, in this call or an earlier one | `ApprovalResultLostError`, a kind of `ApprovalOutcomeUnknownError`: do not prepare it again |
+  | It was refused | The error of that refusal. Its `approval` is set, and its `status` is 0, because no answer of its own carried it |
+  | A person declined it | `ApprovalDeclinedError`, also with `approval` and `status` 0: nothing ran |
+  | It expired before it was used | `ConfirmationInvalidError`, also with `approval` and `status` 0: nothing ran |
+  | It is not used, and the service itself had ended every attempt | The execution's own error: nothing ran. You can call it again with the same approval |
+  | It is not used, but an attempt got no answer from the service | `ApprovalOutcomeUnknownError`: that attempt can still arrive |
+  | Nothing, or it cannot be read | `ApprovalOutcomeUnknownError` |
+
+- To call `execute_when_approved` again with the same approval is always safe: it runs once at most.
+- `ResponseValidationError` means that the action ran and its answer cannot be read. Do not prepare it
+  again.
+- If you stop the call during an execution (Ctrl+C, a cancelled task), nobody knows what that did. Call
+  `execute_when_approved` again with the same approval, or read the approval with `confirmations_get`.
+- `timeout` bounds the waiting: no wait and no retry goes past it. Two requests can:
+  - An execution that is under way is never cut off, since nobody would know what it did. The client's own
+    `timeout` applies to it.
+  - A look at the approval gets the time that is left, or 5 seconds if less is left. `AsyncCommsClient`
+    ends it then. `CommsClient` cannot stop a read that goes on. There each step of the look (connecting,
+    sending, the headers, the body) gets the time left when it begins, and the time is checked between two
+    pieces of the body. So a server that answers only a few bytes at a time can hold it longer.
 - An approval is good for one run. The client never runs it a second time.
 - `autonomy_pause` stops the workspace's AI at once. Only a person can start it again.
 
@@ -601,6 +638,10 @@ for conversation in client.iter_conversations_list(status="open", max_items=500)
   in a row, a `CommsError` is raised.
 - Each page is one request for the [rate limits](#rate-limits).
 - To go page by page yourself, call `conversations_list` and pass its `next_cursor` back as `cursor`.
+- For the older messages of one conversation, call `conversations_get` again with `messages_cursor` set to
+  the last answer's `next_messages_cursor`, until that is `None`.
+- A list can change while you walk it, so an entry can be missed, or come twice in a list that is paged by
+  number (contacts and the audit log): keep the ids you have seen.
 
 ## Retries and idempotency
 
@@ -724,8 +765,9 @@ except ApiError as error:
 <!-- end: errors -->
 
 An `ApiError` has `status`, `code`, `message`, `detail`, `help_path` and `retry_after`, and `reason`,
-`limit` and `used` where the API gives them. Every `CommsError` has `earlier`, the failure before the last
-retry, and `idempotency_key`, the key a failed send used.
+`limit` and `used` where the API gives them. Its `approval` is set only when `execute_when_approved`
+learned it from the approval (refused, declined or expired); its `status` is then 0. Every `CommsError` has `earlier`, the
+failure before the last retry, and `idempotency_key`, the key a failed send used.
 
 These do not come from an error code:
 
@@ -735,7 +777,8 @@ These do not come from an error code:
 | `ResponseValidationError` | The answer is not what the contract says. The action itself may have run |
 | `ResponseTooLargeError` | The answer is larger than `max_response_bytes`. A kind of `ResponseValidationError` |
 | `ApprovalTimeoutError` | Nobody decided in time. Nothing ran, and the approval still waits |
-| `ApprovalOutcomeUnknownError` | An approved action failed after its approval was used, or had begun and not ended in time. It may have run |
+| `ApprovalOutcomeUnknownError` | An approved action may have run, or may still run: an attempt failed after the approval was used, got no answer, or had not ended in time. `approval` is the approval, `None` if it could not be read, and `lookup_error` says why it could not |
+| `ApprovalResultLostError` | An approved action ran, in this call or an earlier one, but its result did not arrive. A kind of `ApprovalOutcomeUnknownError` |
 | `DeliveryTimeoutError` | A message had no final state in time. `last` is the last one seen. For a Telegram Business reply followed by its id, [pass the reply instead](#sending-and-delivery) |
 | `UnknownStateError` | The API gave a state this version does not know. It is not guessed |
 | `WebhookVerificationError` | A webhook is not genuine, too old, or not an event. `reason` says which |
