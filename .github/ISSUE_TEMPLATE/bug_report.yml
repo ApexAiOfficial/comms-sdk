@@ -1,0 +1,31 @@
+name: Something does not work
+description: The client does something other than its documentation says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Leave out your API key, tokens, signing secrets, and customers' names, addresses and words.
+        A security problem goes to support@apexaiofficial.com, not here.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what did you expect?
+      description: The error's class, `code` and message help most.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: The shortest code that shows it
+      render: python
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: What `apexai-comms --version` and `python --version` print.
+      placeholder: 0.2.0 (API contract 1.15.2), Python 3.13.1
+    validations:
+      required: true

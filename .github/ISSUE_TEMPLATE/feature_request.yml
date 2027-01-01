@@ -1,0 +1,21 @@
+name: Something is missing
+description: A helper, a recipe or a fact in the documentation that would have saved you time.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The client covers every operation of the API. A new operation or a new field is a change to
+        the service: write to support@apexaiofficial.com.
+  - type: textarea
+    id: job
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What do you do today, and what would be better?
+    validations:
+      required: true

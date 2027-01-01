@@ -1,0 +1,1196 @@
+[
+  {
+    "id": "http-only-loopback",
+    "file": "src/apexai_comms/_base.py",
+    "find": "    if parts.scheme == \"http\" and not _is_loopback(parts.hostname):",
+    "replace": "    if False:",
+    "why": "plain http to a host that is not this machine is refused"
+  },
+  {
+    "id": "loopback-ip",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        return ipaddress.ip_address(host).is_loopback",
+    "replace": "        return True",
+    "why": "only loopback addresses count as this machine"
+  },
+  {
+    "id": "loopback-name",
+    "file": "src/apexai_comms/_base.py",
+    "find": "    if host == \"localhost\":\n        return True",
+    "replace": "    if host.endswith(\"localhost\"):\n        return True",
+    "why": "app.localhost (resolved by DNS somewhere) is not this machine"
+  },
+  {
+    "id": "no-userinfo",
+    "file": "src/apexai_comms/_base.py",
+    "find": "    if parts.username is not None or parts.password is not None:",
+    "replace": "    if False:",
+    "why": "an address carrying a user name or password is refused"
+  },
+  {
+    "id": "key-prefix",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        not key.get_secret_value().startswith(\"cb_\")\n        or ",
+    "replace": "        ",
+    "why": "only a Comms credential (cb_) is sent"
+  },
+  {
+    "id": "key-printable",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        or _header_value_problem(key.get_secret_value()) is not None\n",
+    "replace": "",
+    "why": "a key with spaces, control or non-ASCII characters is refused"
+  },
+  {
+    "id": "no-redirects",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            follow_redirects=False,",
+    "replace": "            follow_redirects=True,",
+    "why": "a redirect is never followed (sync)",
+    "nth": 0
+  },
+  {
+    "id": "no-redirects-async",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            follow_redirects=False,",
+    "replace": "            follow_redirects=True,",
+    "why": "a redirect is never followed (async)",
+    "nth": 1
+  },
+  {
+    "id": "no-dot-segments",
+    "file": "src/apexai_comms/_base.py",
+    "find": "    if value in (\".\", \"..\"):",
+    "replace": "    if False:",
+    "why": "a path value cannot be . or .."
+  },
+  {
+    "id": "escape-slash",
+    "file": "src/apexai_comms/_base.py",
+    "find": "    return quote(value, safe=\"\")",
+    "replace": "    return quote(value, safe=\"/\")",
+    "why": "a slash in a path value is escaped"
+  },
+  {
+    "id": "token-for-this-action",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        if confirmation.action != op.id:",
+    "replace": "        if False:",
+    "why": "a confirmation for another action is not spent"
+  },
+  {
+    "id": "pending-is-not-a-token",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        if not hasattr(confirmation, \"confirmation_token\"):",
+    "replace": "        if False:",
+    "why": "a PendingApproval is refused as a token"
+  },
+  {
+    "id": "token-header-checked",
+    "file": "src/apexai_comms/_base.py",
+    "find": "    problem = _header_value_problem(token.get_secret_value())\n    if problem is not None:\n        raise ValueError(f\"{op.id}: the confirmation token {problem}\")",
+    "replace": "    problem = None",
+    "why": "a token the service cannot read (non-ASCII, too long) is refused before it is spent"
+  },
+  {
+    "id": "caller-key-kept",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        key = idempotency_key if idempotency_key is not None else uuid.uuid4().hex",
+    "replace": "        key = uuid.uuid4().hex",
+    "why": "the caller's idempotency key is used"
+  },
+  {
+    "id": "idempotency-key-printable",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        problem = _header_value_problem(key)\n        if problem is not None:\n            raise ValueError(f\"{op.id}: idempotency_key {problem}\")",
+    "replace": "        problem = None",
+    "why": "an idempotency key the service cannot read is refused"
+  },
+  {
+    "id": "body-required",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        if op.body_required:",
+    "replace": "        if False:",
+    "why": "a required body cannot be left out"
+  },
+  {
+    "id": "only-set-fields",
+    "file": "src/apexai_comms/_base.py",
+    "find": "payload = adapter.dump_python(value, mode=\"json\", exclude_unset=True, by_alias=True)",
+    "replace": "payload = adapter.dump_python(value, mode=\"json\", exclude_unset=False, by_alias=True)",
+    "why": "only the fields the caller set are sent"
+  },
+  {
+    "id": "lost-answer-not-resent",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        return network == \"connect\" or (retry_safe and not token_presented)",
+    "replace": "        return True",
+    "why": "an action is not resent after a lost answer"
+  },
+  {
+    "id": "server-failure-not-resent",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        return resends_after_server_failure\n    return False",
+    "replace": "        return True\n    return False",
+    "why": "an action without a key, or an approved execution, is not resent after a server failure"
+  },
+  {
+    "id": "nothing-ran-codes",
+    "file": "src/apexai_comms/_base.py",
+    "find": "    if code in ALWAYS_RETRYABLE or (",
+    "replace": "    if code == \"rate_limited\" or (",
+    "why": "temporarily_unavailable and idempotency_in_progress are resent"
+  },
+  {
+    "id": "approvals-not-retried",
+    "file": "src/apexai_comms/_base.py",
+    "find": "ALWAYS_RETRYABLE = frozenset({\"rate_limited\", \"temporarily_unavailable\", \"idempotency_in_progress\"})",
+    "replace": "ALWAYS_RETRYABLE = frozenset({\"rate_limited\", \"temporarily_unavailable\", \"idempotency_in_progress\", \"approval_queue_full\", \"approval_pending\"})",
+    "why": "approval_queue_full and approval_pending are never retried by the transport"
+  },
+  {
+    "id": "max-retries",
+    "file": "src/apexai_comms/_base.py",
+    "find": "    if attempt >= max_retries:",
+    "replace": "    if attempt > max_retries:",
+    "why": "never past max_retries"
+  },
+  {
+    "id": "retry-cap",
+    "file": "src/apexai_comms/_base.py",
+    "find": "    if retry_after is not None and retry_after > max_retry_wait:",
+    "replace": "    if False:",
+    "why": "a Retry-After longer than allowed is raised, not slept"
+  },
+  {
+    "id": "retry-after-negative",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        return seconds if math.isfinite(seconds) and seconds >= 0 else None",
+    "replace": "        return seconds if seconds >= 0 else None",
+    "why": "a NaN or infinite Retry-After is ignored"
+  },
+  {
+    "id": "retry-after-past-date",
+    "file": "src/apexai_comms/_base.py",
+    "find": "    return max(0.0, remaining)",
+    "replace": "    return remaining",
+    "why": "a Retry-After date in the past means no wait"
+  },
+  {
+    "id": "repeated-page",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        if marker in self.seen:",
+    "replace": "        if False:",
+    "why": "a page that repeats stops the walk"
+  },
+  {
+    "id": "cursor-stop",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            if not page.has_more or not cursor:",
+    "replace": "            if not page.has_more:",
+    "why": "no next cursor ends the walk"
+  },
+  {
+    "id": "keyset-short-page",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            if not items or (isinstance(limit, int) and len(items) < limit):",
+    "replace": "            if not items:",
+    "why": "a short keyset page is the last"
+  },
+  {
+    "id": "approval-deadline-sync",
+    "file": "src/apexai_comms/client.py",
+    "find": "                if remaining <= 0:",
+    "replace": "                if remaining < -1e9:",
+    "why": "execute_when_approved stops at its timeout (sync)",
+    "nth": 0
+  },
+  {
+    "id": "approval-deadline-async",
+    "file": "src/apexai_comms/client.py",
+    "find": "                if remaining <= 0:",
+    "replace": "                if remaining < -1e9:",
+    "why": "execute_when_approved stops at its timeout (async)",
+    "nth": 1
+  },
+  {
+    "id": "approval-retry-after",
+    "file": "src/apexai_comms/client.py",
+    "find": "    wait = waiting.retry_after if waiting.retry_after is not None else poll_interval",
+    "replace": "    wait = poll_interval",
+    "why": "the server's Retry-After paces the approval wait"
+  },
+  {
+    "id": "code-class",
+    "file": "src/apexai_comms/errors.py",
+    "find": "    \"approval_pending\": ApprovalPendingError,",
+    "replace": "    \"approval_pending\": ConflictError,",
+    "why": "every code raises its own class"
+  },
+  {
+    "id": "count-not-bool",
+    "file": "src/apexai_comms/errors.py",
+    "find": "    return value if isinstance(value, int) and not isinstance(value, bool) else None",
+    "replace": "    return value if isinstance(value, int) else None",
+    "why": "a boolean is not a count"
+  },
+  {
+    "id": "response-keeps-extra",
+    "file": "src/apexai_comms/_model_base.py",
+    "find": "        extra=\"allow\",",
+    "replace": "        extra=\"ignore\",",
+    "why": "answers keep fields this SDK does not know"
+  },
+  {
+    "id": "request-forbids-extra",
+    "file": "src/apexai_comms/_model_base.py",
+    "find": "        extra=\"forbid\",",
+    "replace": "        extra=\"ignore\",",
+    "why": "requests refuse unknown fields"
+  },
+  {
+    "id": "lenient-enums",
+    "file": "tools/generate.py",
+    "find": "                return f\"{literal} | {base}\"",
+    "replace": "                return literal",
+    "why": "answers admit enum values this SDK does not know",
+    "regenerate": true
+  },
+  {
+    "id": "secret-fields",
+    "file": "tools/generate.py",
+    "find": "SECRET_FIELDS = frozenset({\"confirmation_token\", \"secret\"})",
+    "replace": "SECRET_FIELDS = frozenset({\"secret\"})",
+    "why": "confirmation tokens are secrets",
+    "regenerate": true
+  },
+  {
+    "id": "execute-is-retry-safe",
+    "file": "tools/generate.py",
+    "find": "        return \"is the idempotency key\" in op.get(\"description\", \"\")",
+    "replace": "        return False",
+    "why": "executing an approved action is safe to resend",
+    "regenerate": true
+  },
+  {
+    "id": "header-value-ascii",
+    "file": "src/apexai_comms/_base.py",
+    "find": "    if any(not (\"\\x21\" <= c <= \"\\x7e\") for c in value):",
+    "replace": "    if any(c.isspace() for c in value):",
+    "why": "a non-ASCII header value is refused, not left to fail in httpx"
+  },
+  {
+    "id": "header-value-length",
+    "file": "src/apexai_comms/_base.py",
+    "find": "    if len(value) > MAX_HEADER_VALUE:",
+    "replace": "    if False:",
+    "why": "a header value longer than the service reads is refused"
+  },
+  {
+    "id": "server-failure-reads-and-keyed",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        return self.method == \"GET\" or self.idempotency_key",
+    "replace": "        return self.method == \"GET\"",
+    "why": "a keyed send survives a server failure: the service released its key"
+  },
+  {
+    "id": "execution-not-resent-after-failure",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        return self.method == \"GET\" or self.idempotency_key",
+    "replace": "        return self.method == \"GET\" or self.idempotency_key or self.id == \"confirmations_execute\"",
+    "why": "an approved execution is not resent after a server failure"
+  },
+  {
+    "id": "token-never-resent",
+    "file": "src/apexai_comms/_base.py",
+    "find": "    if token_presented:\n        return False\n",
+    "replace": "",
+    "why": "an answer to a request that presented a token is never resent"
+  },
+  {
+    "id": "provider-failure-not-resent",
+    "file": "src/apexai_comms/_base.py",
+    "find": "    if status in SERVER_FAILURES and code in (None, \"internal_error\"):",
+    "replace": "    if status in SERVER_FAILURES and code in (None, \"internal_error\", \"provider_failure\"):",
+    "why": "provider_failure is kept by the key: never resent"
+  },
+  {
+    "id": "credentials-at-send",
+    "file": "src/apexai_comms/_base.py",
+    "find": "    def __repr__(self) -> str:\n        return \"<credentials>\"",
+    "replace": "    def __repr__(self) -> str:\n        return f\"<credentials {self._key.get_secret_value()} {self._token and self._token.get_secret_value()}>\"",
+    "why": "no frame's locals show the key or a token"
+  },
+  {
+    "id": "plain-token-wrapped",
+    "file": "src/apexai_comms/_base.py",
+    "find": "    return SecretStr(confirmation) if isinstance(confirmation, str) else confirmation",
+    "replace": "    return confirmation",
+    "why": "a token passed as text is not kept as text in a frame"
+  },
+  {
+    "id": "answer-input-not-chained",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        problems = exc.errors(include_url=False, include_context=False, include_input=False)\n",
+    "replace": "        problems = exc.errors(include_url=False, include_context=False, include_input=False)\n        raise ResponseValidationError(op.id, operation=op.id) from exc\n",
+    "why": "pydantic's error, which quotes the answer, is not chained"
+  },
+  {
+    "id": "raw-redacted",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            k: \"**********\" if k in _REDACTED_KEYS and v is not None else _redacted(v)",
+    "replace": "            k: _redacted(v)",
+    "why": "an unreadable answer's raw copy leaves its secrets out"
+  },
+  {
+    "id": "network-not-chained",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            except httpx.RequestError as exc:\n                failure = attempts.network_failure(exc)",
+    "replace": "            except httpx.RequestError as exc:\n                raise attempts.network_failure(exc) from exc",
+    "why": "the transport's exception, whose frames hold the request, is not chained",
+    "nth": 0
+  },
+  {
+    "id": "keyset-sends-limit",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            self.query[\"limit\"] = op.limit_default",
+    "replace": "            pass",
+    "why": "a keyset walk always sends the page size it compares against"
+  },
+  {
+    "id": "reply-token-conversation",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            if str(issued_for) != str(path[\"conversation_id\"]):",
+    "replace": "            if False:",
+    "why": "a reply token issued for another conversation is not spent"
+  },
+  {
+    "id": "failure-keeps-key",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        failure.idempotency_key = self.request.idempotency_key",
+    "replace": "        failure.idempotency_key = None",
+    "why": "a failed send says which key it used"
+  },
+  {
+    "id": "failure-keeps-earlier",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        self.earlier = failure\n        self.attempt += 1",
+    "replace": "        self.attempt += 1",
+    "why": "an error after retries keeps the failure before it"
+  },
+  {
+    "id": "async-lost-answer-not-resent",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            except httpx.RequestError as exc:\n                failure = attempts.network_failure(exc)",
+    "replace": "            except httpx.RequestError as exc:\n                failure = attempts.network_failure(exc)\n                await self._sleep(0.0)\n                continue",
+    "why": "the async client does not resend an action after a lost answer",
+    "nth": 1
+  },
+  {
+    "id": "async-waits-before-resend",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            if delay is None:\n                raise failure\n            await self._sleep(delay)",
+    "replace": "            if delay is None:\n                raise failure",
+    "why": "the async client waits Retry-After before resending"
+  },
+  {
+    "id": "async-raises-on-refusal",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            if delay is None:\n                raise failure\n            await self._sleep(delay)",
+    "replace": "            if delay is None:\n                continue\n            await self._sleep(delay)",
+    "why": "the async client raises an answer it must not resend"
+  },
+  {
+    "id": "approval-poll-floor",
+    "file": "src/apexai_comms/client.py",
+    "find": "    return min(max(wait, MIN_APPROVAL_POLL), remaining)",
+    "replace": "    return min(wait, remaining)",
+    "why": "Retry-After: 0 cannot make the approval wait spin"
+  },
+  {
+    "id": "approval-in-progress-waits",
+    "file": "src/apexai_comms/client.py",
+    "find": "_STILL_WAITING = (ApprovalPendingError, IdempotencyInProgressError)",
+    "replace": "_STILL_WAITING = (ApprovalPendingError,)",
+    "why": "an execution still running is waited for, not given up on"
+  },
+  {
+    "id": "approval-outcome-unknown-sync",
+    "file": "src/apexai_comms/client.py",
+    "find": "                if _outcome_unknown(current):",
+    "replace": "                if False:",
+    "why": "an approval spent with its outcome unknown is reported as such",
+    "nth": 0
+  },
+  {
+    "id": "approval-outcome-unknown-async",
+    "file": "src/apexai_comms/client.py",
+    "find": "                if _outcome_unknown(current):",
+    "replace": "                if False:",
+    "why": "the async client reports it too",
+    "nth": 1
+  },
+  {
+    "id": "approval-wait-checked",
+    "file": "src/apexai_comms/client.py",
+    "find": "    if not (math.isfinite(timeout) and timeout >= 0):",
+    "replace": "    if False:",
+    "why": "a NaN or negative approval timeout is refused"
+  },
+  {
+    "id": "loopback-no-env-proxy",
+    "file": "src/apexai_comms/client.py",
+    "find": "            else httpx.Client(timeout=timeout, trust_env=not is_plain_http(self._config.base_url))",
+    "replace": "            else httpx.Client(timeout=timeout)",
+    "why": "plain http to this machine never goes through an environment proxy"
+  },
+  {
+    "id": "shared-schemas-strict",
+    "file": "tools/generate.py",
+    "find": "            if not ctx.lenient and self.is_shared(name):",
+    "replace": "            if False:",
+    "why": "a request's shared shapes refuse unknown fields too",
+    "regenerate": true
+  },
+  {
+    "id": "webhook-url-secret",
+    "file": "tools/generate.py",
+    "find": "SECRET_SCHEMA_FIELDS = frozenset({(\"WebhookEndpointCreated\", \"url\")})",
+    "replace": "SECRET_SCHEMA_FIELDS: frozenset[tuple[str, str]] = frozenset()",
+    "why": "a new webhook endpoint's full URL is a secret",
+    "regenerate": true
+  },
+  {
+    "id": "method-wraps-token",
+    "file": "tools/generate.py",
+    "find": "            lines.append(\"        confirmation = secret_confirmation(confirmation)\")",
+    "replace": "            pass",
+    "why": "a generated method does not keep a token as text",
+    "regenerate": true
+  },
+  {
+    "id": "query-filters-take-any-text",
+    "file": "tools/generate.py",
+    "find": "            annotation = self.py_type(p[\"schema\"], Ctx(lenient=False, models_prefix=\"models.\"))",
+    "replace": "            annotation = self.py_type(p[\"schema\"], Ctx(lenient=True, models_prefix=\"models.\"))",
+    "why": "a list filter that names its values also takes any text, so a misspelt filter type-checks",
+    "regenerate": true
+  },
+  {
+    "id": "decoding-failure-typed",
+    "file": "src/apexai_comms/_base.py",
+    "find": "except httpx.RequestError as exc:",
+    "replace": "except httpx.TransportError as exc:",
+    "why": "an answer that does not unpack is a NetworkError",
+    "nth": 0
+  },
+  {
+    "id": "decoding-failure-typed-async",
+    "file": "src/apexai_comms/_base.py",
+    "find": "except httpx.RequestError as exc:",
+    "replace": "except httpx.TransportError as exc:",
+    "why": "an answer that does not unpack is a NetworkError (async)",
+    "nth": 1
+  },
+  {
+    "id": "answer-size-counted",
+    "file": "src/apexai_comms/_base.py",
+    "find": "self.too_large = self.too_large or self._left < 0",
+    "replace": "self.too_large = self.too_large and self._left < 0",
+    "why": "what arrives, unpacked, is counted against max_response_bytes"
+  },
+  {
+    "id": "answer-size-declared",
+    "file": "src/apexai_comms/_base.py",
+    "find": "self.too_large = declared.isascii() and declared.isdigit() and int(declared) > limit",
+    "replace": "self.too_large = False",
+    "why": "an answer that says it is too large is not read"
+  },
+  {
+    "id": "echoed-key-in-error",
+    "file": "src/apexai_comms/_base.py",
+    "find": "None if answer.body is None else self.request.auth.scrub(answer.body)",
+    "replace": "answer.body",
+    "why": "a key the server echoes is not repeated in an error"
+  },
+  {
+    "id": "echoed-key-in-raw",
+    "file": "src/apexai_comms/_base.py",
+    "find": "_load(auth.scrub(answer.body))",
+    "replace": "_load(answer.body)",
+    "why": "a key the server echoes is not kept in raw"
+  },
+  {
+    "id": "late-body-resent",
+    "file": "src/apexai_comms/_base.py",
+    "find": " or (status == 408 and code == \"validation_error\")",
+    "replace": " or False",
+    "why": "a request the server gave up reading is sent again"
+  },
+  {
+    "id": "pool-timeout-never-sent",
+    "file": "src/apexai_comms/_base.py",
+    "find": "httpx.ConnectTimeout, httpx.PoolTimeout)",
+    "replace": "httpx.ConnectTimeout)",
+    "why": "waiting for a free connection is not a lost answer"
+  },
+  {
+    "id": "address-characters",
+    "file": "src/apexai_comms/_base.py",
+    "find": "url.isprintable() and \" \" not in url",
+    "replace": "True",
+    "why": "an address with a space or a control character is refused"
+  },
+  {
+    "id": "address-port",
+    "file": "src/apexai_comms/_base.py",
+    "find": "parts.port != 0",
+    "replace": "parts.port != -1",
+    "why": "port 0 is refused"
+  },
+  {
+    "id": "unreadable-names-its-key",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            value.idempotency_key = self.request.idempotency_key\n",
+    "replace": "",
+    "why": "an unreadable answer to a send names its key"
+  },
+  {
+    "id": "max-items-stops",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        while walker.wanted != 0:",
+    "replace": "        while True:",
+    "why": "max_items asks for no page it does not need (sync)",
+    "nth": 0
+  },
+  {
+    "id": "max-items-stops-async",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        while walker.wanted != 0:",
+    "replace": "        while True:",
+    "why": "max_items asks for no page it does not need (async)",
+    "nth": 1
+  },
+  {
+    "id": "max-items-cut",
+    "file": "src/apexai_comms/_base.py",
+    "find": "taken = items[: self.wanted]",
+    "replace": "taken = items",
+    "why": "max_items gives no more than it says"
+  },
+  {
+    "id": "key-of-facts-unambiguous",
+    "file": "src/apexai_comms/_base.py",
+    "find": "json.dumps([purpose, *parts])",
+    "replace": "\",\".join(map(str, [purpose, *parts]))",
+    "why": "two different sets of facts never share a key"
+  },
+  {
+    "id": "error-text-one-line",
+    "file": "src/apexai_comms/errors.py",
+    "find": "c if c.isprintable() else repr(c)[1:-1]",
+    "replace": "c",
+    "why": "a server's text cannot forge a log line"
+  },
+  {
+    "id": "error-text-bounded",
+    "file": "src/apexai_comms/errors.py",
+    "find": "for c in text[:limit])",
+    "replace": "for c in text)",
+    "why": "a server's text is bounded in an error"
+  },
+  {
+    "id": "added-field-unknown-not-no",
+    "file": "tools/generate.py",
+    "find": "        if since is not None:\n",
+    "replace": "        if since == \"never\":\n",
+    "why": "an answer field added later reads as None from an older server",
+    "regenerate": true
+  },
+  {
+    "id": "retired-field-may-go",
+    "file": "tools/generate.py",
+    "find": "return RETIRING_NOTE if sub.get(\"deprecated\") else None",
+    "replace": "return None",
+    "why": "a deprecated answer field may stop coming",
+    "regenerate": true
+  },
+  {
+    "id": "sync-records-additions",
+    "file": "tools/sync_contract.py",
+    "find": "found.setdefault(f\"{schema}.{field}\", version)",
+    "replace": "pass",
+    "why": "the sync tool records each answer field a contract adds"
+  },
+  {
+    "id": "webhook-signature",
+    "file": "src/apexai_comms/webhooks.py",
+    "find": "if not any(matches):",
+    "replace": "if False:",
+    "why": "a webhook with a wrong signature is refused"
+  },
+  {
+    "id": "webhook-tolerance",
+    "file": "src/apexai_comms/webhooks.py",
+    "find": "<= tolerance:",
+    "replace": "<= 10**12:",
+    "why": "an old webhook is refused"
+  },
+  {
+    "id": "webhook-future",
+    "file": "src/apexai_comms/webhooks.py",
+    "find": "if not abs((time.time() if now is None else now) - int(times[0]))",
+    "replace": "if not ((time.time() if now is None else now) - int(times[0]))",
+    "why": "a webhook signed in the future is refused"
+  },
+  {
+    "id": "webhook-constant-time",
+    "file": "src/apexai_comms/webhooks.py",
+    "find": "hmac.compare_digest(expected, one)",
+    "replace": "expected == one",
+    "why": "signatures are compared in constant time"
+  },
+  {
+    "id": "webhook-one-header",
+    "file": "src/apexai_comms/webhooks.py",
+    "find": "if len(found) != 1 or not found[0]:",
+    "replace": "if not found or not found[0]:",
+    "why": "a header sent twice is refused"
+  },
+  {
+    "id": "webhook-one-time",
+    "file": "src/apexai_comms/webhooks.py",
+    "find": "len(times) != 1 or ",
+    "replace": "not times or ",
+    "why": "a signature with two times is refused"
+  },
+  {
+    "id": "webhook-secret-size",
+    "file": "src/apexai_comms/webhooks.py",
+    "find": "if len(key) == _SECRET_BYTES:",
+    "replace": "if key:",
+    "why": "a cut-off signing secret is refused"
+  },
+  {
+    "id": "webhook-unknown-event",
+    "file": "src/apexai_comms/webhooks.py",
+    "find": "EVENT_CLASSES.get(data[\"type\"], UnknownEvent)",
+    "replace": "EVENT_CLASSES[data[\"type\"]]",
+    "why": "a new event type is kept, not refused"
+  },
+  {
+    "id": "approval-state-not-guessed",
+    "file": "src/apexai_comms/_following.py",
+    "find": "if current.status != \"pending\":",
+    "replace": "if current.status == \"\":",
+    "why": "an unknown approval state is not taken for waiting"
+  },
+  {
+    "id": "sent-is-not-delivered",
+    "file": "src/apexai_comms/_following.py",
+    "find": "elif status == \"sent\" and message.channel == \"telegram_business\":",
+    "replace": "elif status == \"sent\":",
+    "why": "sent is final only where nothing follows it"
+  },
+  {
+    "id": "delivery-of-this-reply",
+    "file": "src/apexai_comms/_following.py",
+    "find": "if event.id == reply.reply_id and ",
+    "replace": "if ",
+    "why": "another reply's fate is not reported"
+  },
+  {
+    "id": "delivery-state-not-guessed",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        raise UnknownStateError(f\"message {message.id}\", message.status)",
+    "replace": "        return None",
+    "why": "an unknown delivery status is not taken for waiting"
+  },
+  {
+    "id": "worker-automatic-mail",
+    "file": "src/apexai_comms/worker.py",
+    "find": "if facts.mail_class != \"PERSON\":",
+    "replace": "if False:",
+    "why": "automatic mail goes to a person"
+  },
+  {
+    "id": "worker-maybe-automatic",
+    "file": "src/apexai_comms/worker.py",
+    "find": "        if facts.may_be_automatic:",
+    "replace": "        if False:",
+    "why": "mail that may be automatic goes to a person"
+  },
+  {
+    "id": "worker-automatic-unknown",
+    "file": "src/apexai_comms/worker.py",
+    "find": "if facts.may_be_automatic is None:",
+    "replace": "if False:",
+    "why": "unknown is not read as no"
+  },
+  {
+    "id": "worker-sender-verified",
+    "file": "src/apexai_comms/worker.py",
+    "find": "if facts.sender_check != \"VERIFIED\":",
+    "replace": "if False:",
+    "why": "mail from an unverified sender goes to a person"
+  },
+  {
+    "id": "worker-other-sender",
+    "file": "src/apexai_comms/worker.py",
+    "find": "if facts.other_sender:",
+    "replace": "if False:",
+    "why": "mail from somebody else goes to a person"
+  },
+  {
+    "id": "worker-deleted",
+    "file": "src/apexai_comms/worker.py",
+    "find": "if _deleted(unanswered[0]):",
+    "replace": "if False:",
+    "why": "a deleted message is not answered by a program"
+  },
+  {
+    "id": "worker-attachment",
+    "file": "src/apexai_comms/worker.py",
+    "find": "if message.media:",
+    "replace": "if False:",
+    "why": "an attachment goes to a person"
+  },
+  {
+    "id": "worker-may-reply",
+    "file": "src/apexai_comms/worker.py",
+    "find": "if not item.may_reply:",
+    "replace": "if False:",
+    "why": "a reply the API rules out now is not written"
+  },
+  {
+    "id": "worker-version-read",
+    "file": "src/apexai_comms/worker.py",
+    "find": "if detail.conversation.version != version:",
+    "replace": "if False:",
+    "why": "a conversation that moved on is not decided on"
+  },
+  {
+    "id": "worker-version-context",
+    "file": "src/apexai_comms/worker.py",
+    "find": "if context.version != version:",
+    "replace": "if False:",
+    "why": "a context of another version is not decided on"
+  },
+  {
+    "id": "worker-person-first",
+    "file": "src/apexai_comms/worker.py",
+    "find": "    if why is not None:\n        return (yield from _hand_over(task, why))",
+    "replace": "    if False:\n        return (yield from _hand_over(task, \"\"))",
+    "why": "a doubtful conversation is handed over before decide sees it"
+  },
+  {
+    "id": "worker-reply-version",
+    "file": "src/apexai_comms/worker.py",
+    "find": "provenance=provenance, body=text, expected_version=version",
+    "replace": "provenance=provenance, body=text",
+    "why": "a reply is written against the version that was read"
+  },
+  {
+    "id": "worker-stable-key",
+    "file": "src/apexai_comms/worker.py",
+    "find": "idempotency_key(\"reply\", conversation_id, version, text)",
+    "replace": "None",
+    "why": "a worker that starts again repeats the key, not the message"
+  },
+  {
+    "id": "worker-unknown-is-reported",
+    "file": "src/apexai_comms/worker.py",
+    "find": "    ProviderError,\n    IdempotencyInProgressError,\n)",
+    "replace": "    IdempotencyInProgressError,\n)",
+    "why": "a send whose outcome is unknown is reported as unknown"
+  },
+  {
+    "id": "worker-brake-ends-work",
+    "file": "src/apexai_comms/worker.py",
+    "find": "    raise error\n",
+    "replace": "    return WorkResult(*task, \"refused\", code, error=error)\n",
+    "why": "the AI brake ends the work"
+  },
+  {
+    "id": "worker-loop-once",
+    "file": "src/apexai_comms/worker.py",
+    "find": " if self._done.get(i.conversation_id) != i.version",
+    "replace": "",
+    "why": "an unchanged conversation is not worked twice"
+  },
+  {
+    "id": "worker-stops",
+    "file": "src/apexai_comms/_helpers.py",
+    "find": "if stop is not None and stop.is_set():",
+    "replace": "if False:",
+    "why": "the worker stops between two conversations (sync)",
+    "nth": 0
+  },
+  {
+    "id": "worker-stops-async",
+    "file": "src/apexai_comms/_helpers.py",
+    "find": "if stop is not None and stop.is_set():",
+    "replace": "if False:",
+    "why": "the worker stops between two conversations (async)",
+    "nth": 1
+  },
+  {
+    "id": "repr-of-a-refused-client",
+    "file": "src/apexai_comms/client.py",
+    "find": "config = getattr(self, \"_config\", None)",
+    "replace": "config = self._config",
+    "why": "a client its constructor refused can still be shown",
+    "nth": 0
+  },
+  {
+    "id": "last-reply-in-flight",
+    "file": "src/apexai_comms/worker.py",
+    "find": "        if reply.delivery.state == \"sending\":",
+    "replace": "        if False:",
+    "why": "a reply on its way is told apart from one nobody knows the end of"
+  },
+  {
+    "id": "last-reply-unknown",
+    "file": "src/apexai_comms/worker.py",
+    "find": "    return None if settled else LAST_REPLY_UNKNOWN",
+    "replace": "    return None",
+    "why": "nobody is answered again while the last reply may have arrived"
+  },
+  {
+    "id": "last-reply-waits",
+    "file": "src/apexai_comms/worker.py",
+    "find": "    if why in WAIT_REASONS:",
+    "replace": "    if False:",
+    "why": "such a conversation is left alone, not handed over"
+  },
+  {
+    "id": "worker-earlier-messages",
+    "file": "src/apexai_comms/worker.py",
+    "find": "for m in unanswered)",
+    "replace": "for m in unanswered[:1])",
+    "why": "every unanswered message counts, not only the newest"
+  },
+  {
+    "id": "worker-notice-is-no-answer",
+    "file": "src/apexai_comms/worker.py",
+    "find": "        elif found and message.provenance != \"automation\":",
+    "replace": "        elif found:",
+    "why": "an automatic notice does not count as an answer"
+  },
+  {
+    "id": "worker-conflict-unknown",
+    "file": "src/apexai_comms/worker.py",
+    "find": "    if code == \"idempotency_conflict\":",
+    "replace": "    if False:",
+    "why": "a key conflict may be a send that never finished"
+  },
+  {
+    "id": "worker-in-progress-unknown",
+    "file": "src/apexai_comms/worker.py",
+    "find": "    ProviderError,\n    IdempotencyInProgressError,\n)",
+    "replace": "    ProviderError,\n)",
+    "why": "a send that still runs is not reported as refused"
+  },
+  {
+    "id": "worker-key-names-the-version",
+    "file": "src/apexai_comms/worker.py",
+    "find": "idempotency_key(\"reply\", conversation_id, version, text)",
+    "replace": "idempotency_key(\"reply\", conversation_id, text)",
+    "why": "the same words to a later question are another send"
+  },
+  {
+    "id": "worker-limit",
+    "file": "src/apexai_comms/worker.py",
+    "find": "        return self._worked >= self._limit",
+    "replace": "        return False",
+    "why": "a pass works no more than its limit"
+  },
+  {
+    "id": "worker-not-now-is-free",
+    "file": "src/apexai_comms/worker.py",
+    "find": "        if result.outcome in (\"not_now\", \"changed\"):",
+    "replace": "        if result.outcome == \"changed\":",
+    "why": "a conversation nobody may answer now does not use up the limit"
+  },
+  {
+    "id": "worker-looks-again",
+    "file": "src/apexai_comms/worker.py",
+    "find": "        return before if (before.version, before.reason) == (item.version, item.reason) else None",
+    "replace": "        return before",
+    "why": "a conversation ruled out for another reason is read again"
+  },
+  {
+    "id": "worker-sees-the-whole-queue",
+    "file": "src/apexai_comms/_helpers.py",
+    "find": "self.conversations_reply_queue(limit=MAX_QUEUE_LIMIT)",
+    "replace": "self.conversations_reply_queue(limit=limit)",
+    "why": "skipped conversations at the front block nobody (sync)",
+    "nth": 0
+  },
+  {
+    "id": "worker-sees-the-whole-queue-async",
+    "file": "src/apexai_comms/_helpers.py",
+    "find": "self.conversations_reply_queue(limit=MAX_QUEUE_LIMIT)",
+    "replace": "self.conversations_reply_queue(limit=limit)",
+    "why": "skipped conversations at the front block nobody (async)",
+    "nth": 1
+  },
+  {
+    "id": "stray-stop-iteration",
+    "file": "src/apexai_comms/_steps.py",
+    "find": "            raise RuntimeError(\"the function you passed raised StopIteration\") from stray",
+    "replace": "            raise",
+    "why": "a StopIteration out of your function is named (sync)",
+    "nth": 0
+  },
+  {
+    "id": "stray-stop-iteration-async",
+    "file": "src/apexai_comms/_steps.py",
+    "find": "            raise RuntimeError(\"the function you passed raised StopIteration\") from stray",
+    "replace": "            raise",
+    "why": "a StopIteration out of your function is named (async)",
+    "nth": 1
+  },
+  {
+    "id": "begun-at-the-deadline",
+    "file": "src/apexai_comms/client.py",
+    "find": "                if remaining <= 0 and isinstance(waiting, IdempotencyInProgressError):",
+    "replace": "                if False:",
+    "why": "an execution that has begun is never called undecided (sync)",
+    "nth": 0
+  },
+  {
+    "id": "begun-at-the-deadline-async",
+    "file": "src/apexai_comms/client.py",
+    "find": "                if remaining <= 0 and isinstance(waiting, IdempotencyInProgressError):",
+    "replace": "                if False:",
+    "why": "an execution that has begun is never called undecided (async)",
+    "nth": 1
+  },
+  {
+    "id": "confirmation-after-a-lost-answer",
+    "file": "src/apexai_comms/_base.py",
+    "find": "(retry_safe and not token_presented)",
+    "replace": "retry_safe",
+    "why": "a confirmation is not presented again after a lost answer"
+  },
+  {
+    "id": "empty-pages-end",
+    "file": "src/apexai_comms/_base.py",
+    "find": "        if self._empty >= MAX_EMPTY_PAGES:",
+    "replace": "        if self._empty >= 3 * MAX_EMPTY_PAGES:",
+    "why": "endless empty pages end the walk"
+  },
+  {
+    "id": "timeout-on-your-http-client",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            timeout=self._config.timeout,",
+    "replace": "            timeout=httpx.USE_CLIENT_DEFAULT,",
+    "why": "the timeout holds on an http client of your own (sync)",
+    "nth": 0
+  },
+  {
+    "id": "timeout-on-your-http-client-async",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            timeout=self._config.timeout,",
+    "replace": "            timeout=httpx.USE_CLIENT_DEFAULT,",
+    "why": "the timeout holds on an http client of your own (async)",
+    "nth": 1
+  },
+  {
+    "id": "close-leaves-yours-open",
+    "file": "src/apexai_comms/client.py",
+    "find": "        if self._owns_http:\n            self._http.close()",
+    "replace": "        if True:\n            self._http.close()",
+    "why": "an http client of your own stays open (sync)"
+  },
+  {
+    "id": "aclose-leaves-yours-open",
+    "file": "src/apexai_comms/client.py",
+    "find": "        if self._owns_http:\n            await self._http.aclose()",
+    "replace": "        if True:\n            await self._http.aclose()",
+    "why": "an http client of your own stays open (async)"
+  },
+  {
+    "id": "async-loopback-past-the-proxy",
+    "file": "src/apexai_comms/client.py",
+    "find": "                timeout=timeout, trust_env=not is_plain_http(self._config.base_url)",
+    "replace": "                timeout=timeout, trust_env=True",
+    "why": "plain http to this machine goes through no proxy (async)"
+  },
+  {
+    "id": "busy-is-final",
+    "file": "src/apexai_comms/_following.py",
+    "find": "        \"busy\",\n",
+    "replace": "",
+    "why": "a busy line is a final state"
+  },
+  {
+    "id": "webhook-nan-tolerance",
+    "file": "src/apexai_comms/webhooks.py",
+    "find": "    if not tolerance >= 0:",
+    "replace": "    if tolerance < 0:",
+    "why": "a tolerance that is no number is refused"
+  },
+  {
+    "id": "webhook-nan-clock",
+    "file": "src/apexai_comms/webhooks.py",
+    "find": "    if not abs((time.time() if now is None else now) - int(times[0])) <= tolerance:",
+    "replace": "    if abs((time.time() if now is None else now) - int(times[0])) > tolerance:",
+    "why": "a clock that gives no number lets nothing through"
+  },
+  {
+    "id": "webhook-odd-event-id",
+    "file": "src/apexai_comms/webhooks.py",
+    "find": ", \"surrogatepass\"",
+    "replace": "",
+    "why": "an event id no text can hold is a refusal, not a crash"
+  },
+  {
+    "id": "cli-shows-the-outcome",
+    "file": "src/apexai_comms/cli.py",
+    "find": "f\", outcome {approval.outcome}\" if approval.outcome else \"\"",
+    "replace": "\"\"",
+    "why": "the command shows how an approved action ended"
+  },
+  {
+    "id": "cli-exit-of-an-unknown-outcome",
+    "file": "src/apexai_comms/cli.py",
+    "find": "return OK if approval.outcome == \"executed\" else FAILED",
+    "replace": "return OK",
+    "why": "a script does not carry on after a refused or unknown action"
+  },
+  {
+    "id": "scope-facts",
+    "file": "src/apexai_comms/scopes.py",
+    "find": "\"contacts_get\": (\"contacts:read\",)",
+    "replace": "\"contacts_get\": (\"conversations:read\",)",
+    "why": "a method names the scope the service checks"
+  },
+  {
+    "id": "event-scope-facts",
+    "file": "src/apexai_comms/scopes.py",
+    "find": "\"contact.opted_out.v1\": \"contacts:read\"",
+    "replace": "\"contact.opted_out.v1\": \"conversations:read\"",
+    "why": "a webhook event names the read the service checks"
+  },
+  {
+    "id": "example-leaves-it-alone",
+    "file": "examples/hand_over_doubtful_email.py",
+    "find": "if why in worker.WAIT_REASONS:",
+    "replace": "if False:",
+    "why": "the example hands nobody over while the last reply has no known end"
+  },
+  {
+    "id": "rate-limit-shortest-wait",
+    "file": "src/apexai_comms/_base.py",
+    "find": "at_least=MIN_RATE_LIMIT_WAIT if failure.status == 429 else 0.0,",
+    "replace": "at_least=0.0,",
+    "why": "Retry-After: 0 on a 429 does not spend the next retry at once"
+  },
+  {
+    "id": "shortest-wait-within-the-limit",
+    "file": "src/apexai_comms/_base.py",
+    "find": "    return min(max(wait, at_least), max_retry_wait)",
+    "replace": "    return max(wait, at_least)",
+    "why": "no wait is longer than max_retry_wait allows"
+  },
+  {
+    "id": "key-age",
+    "file": "src/apexai_comms/_base.py",
+    "find": "return self.request.idempotency_key is not None and age > MAX_KEY_AGE",
+    "replace": "return False",
+    "why": "an idempotency key is not resent once the service may have forgotten it"
+  },
+  {
+    "id": "key-age-only-with-a-key",
+    "file": "src/apexai_comms/_base.py",
+    "find": "return self.request.idempotency_key is not None and age > MAX_KEY_AGE",
+    "replace": "return age > MAX_KEY_AGE",
+    "why": "a request without a key is not ended by the age of one"
+  },
+  {
+    "id": "key-age-sync",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            self._sleep(delay)\n            if attempts.key_is_old():\n                raise failure",
+    "replace": "            self._sleep(delay)",
+    "why": "the client asks for the age of its key after each wait (sync)"
+  },
+  {
+    "id": "key-age-async",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            await self._sleep(delay)\n            if attempts.key_is_old():\n                raise failure",
+    "replace": "            await self._sleep(delay)",
+    "why": "the client asks for the age of its key after each wait (async)"
+  },
+  {
+    "id": "media-only-our-path",
+    "file": "src/apexai_comms/_base.py",
+    "find": "    if _NOT_IN_A_TOKEN.search(token):",
+    "replace": "    if False:",
+    "why": "media_get refuses any address but the API's own media path"
+  },
+  {
+    "id": "media-url-taken",
+    "file": "src/apexai_comms/_base.py",
+    "find": "    token = value.removeprefix(op.path.partition(\"{\")[0])",
+    "replace": "    token = value",
+    "why": "media_get takes the whole url of a stored item"
+  },
+  {
+    "id": "late-telegram-reply-advice",
+    "file": "src/apexai_comms/_following.py",
+    "find": "            advice = _ASK_THE_CONVERSATION if message.channel == \"telegram_business\" else \"\"",
+    "replace": "            advice = \"\"",
+    "why": "a Telegram reply followed by its id says where its end is told"
+  },
+  {
+    "id": "advice-for-telegram-only",
+    "file": "src/apexai_comms/_following.py",
+    "find": "            advice = _ASK_THE_CONVERSATION if message.channel == \"telegram_business\" else \"\"",
+    "replace": "            advice = _ASK_THE_CONVERSATION",
+    "why": "another channel's message does not get the advice for Telegram"
+  },
+  {
+    "id": "example-may-reply-first",
+    "file": "examples/hand_over_doubtful_email.py",
+    "find": "            if not item.may_reply:",
+    "replace": "            if False:",
+    "why": "the hand-over example calls nobody answerable whom no program may answer"
+  },
+  {
+    "id": "example-other-conflicts",
+    "file": "examples/reply_with_approval.py",
+    "find": "        if conflict.code != \"conversation_version_conflict\":",
+    "replace": "        if False:",
+    "why": "the approval example says \"nothing was sent\" only when that is known"
+  },
+  {
+    "id": "async-example-may-reply-first",
+    "file": "examples/async_hand_over_doubtful_email.py",
+    "find": "            if not item.may_reply:",
+    "replace": "            if False:",
+    "why": "the hand-over example calls nobody answerable whom no program may answer"
+  },
+  {
+    "id": "async-example-other-conflicts",
+    "file": "examples/async_reply_with_approval.py",
+    "find": "        if conflict.code != \"conversation_version_conflict\":",
+    "replace": "        if False:",
+    "why": "the approval example says \"nothing was sent\" only when that is known"
+  },
+  {
+    "id": "example-agent-says-ai",
+    "file": "examples/reply_with_confirmation.py",
+    "find": "provenance=\"ai\" if agent else \"human\",",
+    "replace": "provenance=\"human\",",
+    "why": "the confirmation example also works with an agent key"
+  },
+  {
+    "id": "correction-outlived",
+    "file": "tools/generate.py",
+    "find": "            if len(held) != 1:",
+    "replace": "            if False:",
+    "why": "a correction of the contract's text ends with the words it corrects"
+  }
+]

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A security problem
+    url: https://github.com/ApexAiOfficial/comms-sdk/blob/main/SECURITY.md
+    about: Please report it privately, by email. SECURITY.md says how.
+  - name: Your workspace, your invitation or the console
+    url: https://apexaiofficial.com
+    about: This tracker is for the Python client. For the service, write to support@apexaiofficial.com.

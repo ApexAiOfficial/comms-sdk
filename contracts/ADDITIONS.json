@@ -1,0 +1,7 @@
+{
+  "ContactTelegramResource.opted_out": "1.12.0",
+  "ConversationMessageResource.fetched_late": "1.15.0",
+  "EmailFactsResource.may_be_automatic": "1.13.0",
+  "SupportSettingsResource.notify_waiting": "1.14.0",
+  "SupportSettingsResource.notify_wrote_again": "1.14.0"
+}

@@ -1,0 +1,236 @@
+{
+  "about": "The scopes each operation and each webhook event need, as the service checks them. Kept by hand, for the contract version named here. The tests hold src/apexai_comms/scopes.py to this copy, so it is never made from that file.",
+  "contract": "1.15.2",
+  "operations": {
+    "audit_events_list": [
+      "audit:read"
+    ],
+    "autonomy_pause": [
+      "autonomy:pause"
+    ],
+    "communications_create": [
+      "communications:send"
+    ],
+    "communications_get": [
+      "communications:read"
+    ],
+    "communications_list": [
+      "communications:read"
+    ],
+    "communications_prepare": [
+      "communications:send"
+    ],
+    "confirmations_get": [],
+    "confirmations_list": [],
+    "contacts_controls_update": [
+      "contacts:write"
+    ],
+    "contacts_create": [
+      "contacts:write"
+    ],
+    "contacts_get": [
+      "contacts:read"
+    ],
+    "contacts_list": [
+      "contacts:read"
+    ],
+    "contacts_suppressions_add": [
+      "contacts:write"
+    ],
+    "contacts_update": [
+      "contacts:write"
+    ],
+    "conversation_notes_create": [
+      "conversations:manage"
+    ],
+    "conversation_notes_delete": [
+      "conversations:manage"
+    ],
+    "conversation_notes_update": [
+      "conversations:manage"
+    ],
+    "conversation_tags_add": [
+      "conversations:manage"
+    ],
+    "conversation_tags_remove": [
+      "conversations:manage"
+    ],
+    "conversations_assign": [
+      "conversations:manage"
+    ],
+    "conversations_bulk_resolve": [
+      "conversations:manage"
+    ],
+    "conversations_draft_reply": [
+      "conversations:read",
+      "conversations:reply"
+    ],
+    "conversations_escalate": [
+      "conversations:manage"
+    ],
+    "conversations_escalate_prepare": [
+      "conversations:manage"
+    ],
+    "conversations_get": [
+      "conversations:read"
+    ],
+    "conversations_handoff": [
+      "conversations:manage"
+    ],
+    "conversations_handoff_prepare": [
+      "conversations:manage"
+    ],
+    "conversations_list": [
+      "conversations:read"
+    ],
+    "conversations_reopen": [
+      "conversations:manage"
+    ],
+    "conversations_reply": [
+      "conversations:reply"
+    ],
+    "conversations_reply_context": [
+      "conversations:read"
+    ],
+    "conversations_reply_prepare": [
+      "conversations:reply"
+    ],
+    "conversations_reply_queue": [
+      "conversations:read"
+    ],
+    "conversations_resolve": [
+      "conversations:manage"
+    ],
+    "conversations_resolve_prepare": [
+      "conversations:manage"
+    ],
+    "conversations_search": [
+      "conversations:read"
+    ],
+    "conversations_stuck_dismiss": [
+      "conversations:manage"
+    ],
+    "conversations_unassign": [
+      "conversations:manage"
+    ],
+    "credential_get": [],
+    "email_provider_recheck": [
+      "workspace:write"
+    ],
+    "email_senders_register": [
+      "workspace:write"
+    ],
+    "inbound_email_get": [
+      "workspace:read"
+    ],
+    "macros_archive": [
+      "workspace:write"
+    ],
+    "macros_list": [
+      "conversations:read"
+    ],
+    "macros_save": [
+      "workspace:write"
+    ],
+    "media_get": [
+      "conversations:read"
+    ],
+    "members_list": [
+      "workspace:read"
+    ],
+    "providers_recheck": [
+      "workspace:write"
+    ],
+    "senders_list": [
+      "workspace:read"
+    ],
+    "senders_register": [
+      "workspace:write"
+    ],
+    "senders_revoke": [
+      "workspace:write"
+    ],
+    "senders_set_default": [
+      "workspace:write"
+    ],
+    "senders_webhook_configure": [
+      "workspace:write"
+    ],
+    "support_overview_get": [
+      "conversations:read"
+    ],
+    "support_settings_get": [
+      "workspace:read"
+    ],
+    "support_settings_update": [
+      "workspace:write"
+    ],
+    "support_tags_archive": [
+      "workspace:write"
+    ],
+    "support_tags_create": [
+      "workspace:write"
+    ],
+    "support_tags_list": [
+      "conversations:read"
+    ],
+    "support_tags_rename": [
+      "workspace:write"
+    ],
+    "telegram_business_connections_list": [
+      "workspace:read"
+    ],
+    "templates_create": [
+      "workspace:write"
+    ],
+    "templates_list": [
+      "communications:read"
+    ],
+    "templates_submit": [
+      "workspace:write"
+    ],
+    "templates_update": [
+      "workspace:write"
+    ],
+    "voice_settings_get": [
+      "workspace:read"
+    ],
+    "webhook_deliveries_list": [
+      "webhooks:read"
+    ],
+    "webhook_endpoints_create": [
+      "webhooks:write"
+    ],
+    "webhook_endpoints_list": [
+      "webhooks:read"
+    ],
+    "webhook_endpoints_remove": [
+      "webhooks:write"
+    ],
+    "webhook_endpoints_rotate": [
+      "webhooks:write"
+    ],
+    "webhook_endpoints_test": [
+      "webhooks:write"
+    ],
+    "workspace_plan_get": [
+      "workspace:read"
+    ],
+    "workspace_settings_get": [
+      "workspace:read"
+    ],
+    "workspace_settings_update": [
+      "workspace:write"
+    ]
+  },
+  "by_the_action": [
+    "confirmations_create",
+    "confirmations_execute"
+  ],
+  "events": {
+    "message.received.v1": "communications:read",
+    "message.status_changed.v1": "communications:read",
+    "conversation.changed.v1": "conversations:read",
+    "contact.opted_out.v1": "contacts:read"
+  }
+}
