@@ -6,7 +6,11 @@ The waiting tests run on both clients (``flavour``).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+import socket
+import threading
+import time
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
@@ -26,7 +30,7 @@ from conftest import (
     sample,
 )
 
-from apexai_comms import AsyncCommsClient, CommsClient, errors, models
+from apexai_comms import AsyncCommsClient, CommsClient, _following, errors, models
 from apexai_comms._base import Until
 
 REPLY = {"provenance": "ai", "body": "We have restocked it.", "expected_version": 4}
@@ -126,9 +130,7 @@ def test_a_customer_who_wrote_before_the_approval_was_used_is_a_conflict(flavour
         assert "conversation_version_conflict" in (documented.__doc__ or "")
 
 
-@pytest.mark.parametrize(
-    "outcome,status", [(None, "expired"), ("executed", "executed"), ("refused", "executed")]
-)
+@pytest.mark.parametrize("outcome,status", [(None, "expired"), ("refused", "executed")])
 def test_an_invalid_confirmation_is_read_and_raised_as_it_is(
     flavour: str, outcome: str | None, status: str
 ) -> None:
@@ -137,6 +139,23 @@ def test_an_invalid_confirmation_is_read_and_raised_as_it_is(
     with pytest.raises(errors.ConfirmationInvalidError):
         client.execute_when_approved(UUID)
     assert api.requests[1].url.path == f"/api/v1/confirmations/{UUID}"
+
+
+def test_an_approval_that_an_earlier_call_used_says_that_the_action_ran(flavour: str) -> None:
+    """The first call lost the answer and said "execute the same one again". Told only that the
+    approval is invalid, the caller would prepare the action anew and send it twice."""
+    unused = [answer(200, _approval(None, "approved"))] * 4
+    invalid = api_error(403, "confirmation_invalid")
+    api = FakeApi(_lost, *unused, invalid, answer(200, _approval("executed")))
+    client, _ = make_caller(flavour, api, max_retries=0)
+    with pytest.raises(errors.ApprovalOutcomeUnknownError, match="execute the same one again"):
+        client.execute_when_approved(UUID)
+    with pytest.raises(errors.ApprovalResultLostError, match="do not prepare it again") as caught:
+        client.execute_when_approved(UUID)
+    assert caught.value.approval.outcome == "executed"
+    assert isinstance(caught.value.__cause__, errors.ConfirmationInvalidError)
+    for documented in (CommsClient.execute_when_approved, errors.ConfirmationInvalidError):
+        assert "ApprovalResultLostError" in (documented.__doc__ or "")
 
 
 def test_an_execution_whose_outcome_is_unknown_says_so(flavour: str) -> None:
@@ -172,6 +191,8 @@ ENDED = [
 OPEN = [
     pytest.param(lambda: answer(504, b"gateway timeout"), errors.InternalServerError, id="proxy"),
     pytest.param(lambda: answer(503, b"unavailable"), errors.ServiceUnavailableError, id="503"),
+    pytest.param(lambda: api_error(500, "a_newer_code"), errors.InternalServerError, id="newer"),
+    pytest.param(lambda: api_error(504, "rate_limited"), errors.RateLimitError, id="504"),
     pytest.param(lambda: api_error(409, "idempotency_conflict"), errors.ConflictError, id="409"),
     pytest.param(lambda: _lost, errors.NetworkError, id="lost"),
 ]
@@ -201,23 +222,58 @@ def test_a_failure_that_may_have_run_is_an_unknown_outcome(
     assert _asked(api) == (1, 1) and sleeps == []
 
 
-@pytest.mark.parametrize(
-    "failure,cls,status",
-    [
-        *((*p.values, status) for p in ENDED for status in ("pending", "approved")),
-        *((*p.values, status) for p in DOUBTFUL for status in ("declined", "expired")),
-    ],
-)
+@pytest.mark.parametrize("failure,cls", ENDED)
+@pytest.mark.parametrize("status", ["pending", "approved"])
 def test_an_approval_that_nothing_can_use_any_more_keeps_the_first_error(
     flavour: str, failure: Any, cls: type[errors.CommsError], status: str
 ) -> None:
-    """Not used, and no attempt is left that could use it; or it can never be used again."""
+    """Not used, and no attempt is left that could use it."""
     api = FakeApi(failure(), answer(200, _approval(None, status)))
     client, sleeps = make_caller(flavour, api, max_retries=0)
     with pytest.raises(errors.CommsError) as caught:
         client.execute_when_approved(UUID)
     assert type(caught.value) is cls
     assert _asked(api) == (1, 1) and sleeps == []
+
+
+#: What an approval that was never used and never will be says, and the error that is.
+NEVER_USED = [
+    ("declined", errors.ApprovalDeclinedError, "approval_declined", "a person declined"),
+    ("expired", errors.ConfirmationInvalidError, "confirmation_invalid", "expired before it was"),
+]
+
+
+@pytest.mark.parametrize("failure,first", DOUBTFUL)
+@pytest.mark.parametrize("status,cls,code,text", NEVER_USED)
+def test_an_approval_that_can_never_be_used_says_why(
+    flavour: str,
+    failure: Any,
+    first: type[errors.CommsError],
+    status: str,
+    cls: type[errors.ApiError],
+    code: str,
+    text: str,
+) -> None:
+    """Not "the request may have reached the server": nothing ran, and nothing will."""
+    api = FakeApi(failure(), answer(200, _approval(None, status)))
+    client, sleeps = make_caller(flavour, api, max_retries=0)
+    with pytest.raises(errors.ApiError, match=text) as caught:
+        client.execute_when_approved(UUID)
+    assert type(caught.value) is cls
+    assert (caught.value.code, caught.value.status) == (code, 0)
+    assert caught.value.approval.status == status, "the approval told it"
+    assert type(caught.value.__cause__) is first
+    assert _asked(api) == (1, 1) and sleeps == []
+
+
+def test_an_answer_that_says_declined_keeps_its_own_error(flavour: str) -> None:
+    declined = api_error(403, "approval_declined", detail="no")
+    api = FakeApi(_lost, declined, answer(200, _approval(None, "declined")))
+    client, _ = make_caller(flavour, api)
+    with pytest.raises(errors.ApprovalDeclinedError) as caught:
+        client.execute_when_approved(UUID)
+    assert (caught.value.status, caught.value.detail) == (403, "no")
+    assert caught.value.approval is None
 
 
 @pytest.mark.parametrize("failure,cls", OPEN)
@@ -248,8 +304,8 @@ def _running(_request: httpx.Request) -> httpx.Response:
         (_approval(None, "pending"), errors.ApprovalOutcomeUnknownError),
         (_approval("executed"), errors.ApprovalResultLostError),
         (_approval("refused") | {"outcome_code": "approval_stale"}, errors.ApprovalStaleError),
-        (_approval(None, "declined"), errors.RateLimitError),
-        (_approval(None, "expired"), errors.RateLimitError),
+        (_approval(None, "declined"), errors.ApprovalDeclinedError),
+        (_approval(None, "expired"), errors.ConfirmationInvalidError),
     ],
 )
 def test_a_refused_retry_does_not_settle_an_attempt_that_got_no_answer(
@@ -261,7 +317,7 @@ def test_a_refused_retry_does_not_settle_an_attempt_that_got_no_answer(
     with pytest.raises(errors.CommsError) as caught:
         client.execute_when_approved(UUID)
     assert type(caught.value) is cls
-    failed = caught.value if cls is errors.RateLimitError else caught.value.__cause__
+    failed = caught.value.__cause__
     assert isinstance(failed, errors.RateLimitError)
     assert isinstance(failed.earlier, (errors.NetworkError, errors.IdempotencyInProgressError))
 
@@ -272,7 +328,8 @@ def test_a_refused_retry_does_not_settle_an_attempt_that_got_no_answer(
     [
         ("pending", errors.ApprovalOutcomeUnknownError),
         ("approved", errors.ApprovalOutcomeUnknownError),
-        ("declined", errors.ApprovalTimeoutError),  # nothing ran, and nothing will
+        ("declined", errors.ApprovalDeclinedError),  # no "still waits for a person"
+        ("expired", errors.ConfirmationInvalidError),
     ],
 )
 def test_a_lost_attempt_is_not_forgotten_while_a_person_is_waited_for(
@@ -696,11 +753,15 @@ class _Trickle(httpx.SyncByteStream, httpx.AsyncByteStream):
             yield piece
 
 
-@pytest.mark.parametrize("slow,ends_at", [("look", 7.0), ("execution", 40.0)])
+@pytest.mark.parametrize(
+    "flavour,slow,ends_at",
+    [("sync", "look", 7.0), ("sync", "execution", 40.0), ("async", "execution", 40.0)],
+)
 def test_an_answer_that_trickles_in_ends_a_look_but_not_an_execution(
     flavour: str, slow: str, ends_at: float
 ) -> None:
-    """Each piece comes within the HTTP timeout, so that alone would never end it."""
+    """Each piece comes within the HTTP timeout, so that alone would never end it. The asynchronous
+    look has one limit for all of it: see the tests with a real server below."""
     api = FakeApi()
     client, _ = make_caller(flavour, api)
     _sleeps, now = _with_clock(client)
@@ -714,6 +775,95 @@ def test_an_answer_that_trickles_in_ends_a_look_but_not_an_execution(
     else:
         assert client.execute_when_approved(UUID, timeout=7).confirmation_id == UUID
     assert now == [ends_at]
+
+
+def test_each_step_of_a_synchronous_look_gets_the_time_that_is_left() -> None:
+    """httpx gives connecting, sending, the headers and the body the same time each."""
+    now = [0.0]
+    extensions = Until(12.0, cuts=True).limits_each_step(30.0, lambda: now[0])
+    allowed = [set(extensions["timeout"].values())]
+    for now[0] in (4.0, 11.0, 12.5):
+        extensions["trace"]("http11.receive_response_body.started", {})
+        allowed.append(set(extensions["timeout"].values()))
+    assert allowed == [{12.0}, {8.0}, {1.0}, {0.1}]
+
+
+class _SlowServer:
+    """A real server on this machine: it fails the execution at once, then sends a look its answer
+    in ``pieces``, each after a pause in real seconds, and no end."""
+
+    def __init__(self, pieces: list[tuple[float, bytes]]) -> None:
+        self.pieces = pieces
+        self._over = threading.Event()
+        self._socket = socket.create_server(("127.0.0.1", 0))
+        self.address = f"http://127.0.0.1:{self._socket.getsockname()[1]}"
+        self._thread = threading.Thread(target=self._serve, daemon=True)
+
+    def __enter__(self) -> _SlowServer:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._over.set()
+        self._socket.close()
+        self._thread.join(5)
+
+    def _serve(self) -> None:
+        body = json.dumps({"error": {"code": "internal_error", "message": "it failed"}}).encode()
+        head = (
+            b"HTTP/1.1 500 Failed\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n"
+        )
+        with contextlib.suppress(OSError):
+            connection, _ = self._socket.accept()
+            with connection:
+                connection.recv(65536)
+                connection.sendall(head % len(body) + body)
+                connection.recv(65536)
+                for pause, piece in self.pieces:
+                    if self._over.wait(pause):
+                        return
+                    connection.sendall(piece)
+                self._over.wait(10)
+
+
+_HEAD = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 900\r\n"
+
+
+@pytest.mark.parametrize(
+    "flavour,timeout,pieces,at_most",
+    [
+        # A header every tenth of a second. Only the asynchronous client can end that.
+        ("async", 0.0, [(0.0, _HEAD), *[(0.1, b"X-More: 1\r\n")] * 60], 3.0),
+        # The headers late, then a body that stops: the two together get the time once.
+        ("sync", 2.4, [(1.8, _HEAD + b"\r\n{")], 3.6),
+        ("async", 2.4, [(1.8, _HEAD + b"\r\n{")], 3.6),
+    ],
+)
+def test_a_look_at_a_slow_server_ends_in_time(
+    monkeypatch: pytest.MonkeyPatch,
+    flavour: str,
+    timeout: float,
+    pieces: list[tuple[float, bytes]],
+    at_most: float,
+) -> None:
+    monkeypatch.setattr(_following, "LAST_LOOK", 0.5)
+
+    async def asynchronously(address: str) -> None:
+        async with AsyncCommsClient(KEY, base_url=address, max_retries=0) as client:
+            await client.execute_when_approved(UUID, timeout=timeout)
+
+    with _SlowServer(pieces) as server:
+        began = time.monotonic()
+        with pytest.raises(errors.ApprovalOutcomeUnknownError) as caught:
+            if flavour == "async":
+                run(asynchronously(server.address))
+            else:
+                with CommsClient(KEY, base_url=server.address, max_retries=0) as client:
+                    client.execute_when_approved(UUID, timeout=timeout)
+        took = time.monotonic() - began
+    assert isinstance(caught.value.lookup_error, errors.NetworkError)
+    assert isinstance(caught.value.__cause__, errors.InternalServerError)
+    assert took < at_most
 
 
 def test_the_time_of_every_request_and_wait_counts(flavour: str) -> None:

@@ -285,7 +285,7 @@ def parse_retry_after(value: str | None, *, now: datetime | None = None) -> floa
         return seconds if math.isfinite(seconds) and seconds >= 0 else None
     try:
         when = parsedate_to_datetime(text)
-    except (TypeError, ValueError, IndexError):
+    except (TypeError, ValueError, IndexError, OverflowError):  # the last: a year without end
         return None
     if when.tzinfo is None:
         when = when.replace(tzinfo=UTC)
@@ -698,9 +698,27 @@ class Until:
     def leaves_time_for(self, delay: float, now: float) -> bool:
         return now + delay < self.when
 
+    def time_left(self, now: float) -> float:
+        return max(self.when - now, _SHORTEST_TIMEOUT)
+
     def request_timeout(self, usual: float, now: float) -> float:
         """The HTTP timeout of a request sent now."""
-        return min(usual, max(self.when - now, _SHORTEST_TIMEOUT)) if self.cuts else usual
+        return min(usual, self.time_left(now)) if self.cuts else usual
+
+    def limits_each_step(self, usual: float, clock: Callable[[], float]) -> dict[str, Any]:
+        """The ``extensions`` of an httpx request whose every step (connecting, sending, the
+        headers, the body) gets the time left when it begins, not when the request began.
+
+        httpx's own timeout is one number for all of them. It reads this dict anew at each step, and
+        calls ``trace`` before.
+        """
+        steps = ("connect", "read", "write", "pool")
+        limits = dict.fromkeys(steps, self.request_timeout(usual, clock()))
+
+        def trace(_event: str, _info: Mapping[str, Any]) -> None:
+            limits.update(dict.fromkeys(steps, self.request_timeout(usual, clock())))
+
+        return {"timeout": limits, "trace": trace}
 
     def check(self, now: float) -> None:
         """Between two pieces of an answer: one that trickles in would outlast any HTTP timeout."""
@@ -822,10 +840,15 @@ class SyncCaller:
     _wall_clock: Callable[[], float] = staticmethod(time.time)
 
     def _send(self, request: _Prepared, until: Until | None) -> _Answer:
-        """One attempt: at most ``max_response_bytes`` of the answer is kept."""
+        """One attempt: at most ``max_response_bytes`` of the answer is kept.
+
+        httpx limits each read, not all of them together: headers that come a few bytes at a time
+        can outlast ``until``.
+        """
         timeout = self._config.timeout
-        if until is not None:
-            timeout = until.request_timeout(timeout, self._clock())
+        extensions: dict[str, Any] = {}
+        if until is not None and until.cuts:
+            extensions = until.limits_each_step(timeout, self._clock)
         with self._http.stream(
             request.method,
             request.url,
@@ -834,6 +857,7 @@ class SyncCaller:
             headers=request.headers,
             auth=request.auth,
             timeout=timeout,
+            extensions=extensions,
             follow_redirects=False,
         ) as response:
             body = _Body(self._config.max_response_bytes, response.headers)
@@ -915,10 +939,19 @@ class AsyncCaller:
         await asyncio.sleep(seconds)
 
     async def _send(self, request: _Prepared, until: Until | None) -> _Answer:
-        """One attempt: at most ``max_response_bytes`` of the answer is kept."""
+        """One attempt, cut off when its time is over if ``until`` says so."""
         timeout = self._config.timeout
-        if until is not None:
-            timeout = until.request_timeout(timeout, self._clock())
+        if until is None or not until.cuts:
+            return await self._exchange(request, timeout)
+        left = until.time_left(self._clock())
+        try:
+            async with asyncio.timeout(left):
+                return await self._exchange(request, min(timeout, left))
+        except TimeoutError:
+            raise httpx.ReadTimeout("the time given for this call is over") from None
+
+    async def _exchange(self, request: _Prepared, timeout: float) -> _Answer:
+        """One request and its answer: at most ``max_response_bytes`` of that is kept."""
         async with self._http.stream(
             request.method,
             request.url,
@@ -934,8 +967,6 @@ class AsyncCaller:
                 async for chunk in response.aiter_bytes():
                     if not body.add(chunk):
                         break
-                    if until is not None:
-                        until.check(self._clock())
             return _Answer(response.status_code, response.headers, body.value())
 
     async def _call(

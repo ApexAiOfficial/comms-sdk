@@ -22,7 +22,7 @@ EXAMPLES = sorted((ROOT / "examples").glob("*.py"))
 #: Installed for the development tools, and imported only by the examples.
 EXAMPLE_IMPORTS = {"fastapi"}
 ALLOWED_IMPORTS = {
-    "enum",
+    "contextlib", "enum",
     "__future__", "argparse", "ast", "asyncio", "base64", "binascii", "collections", "concurrent",
     "conftest", "dataclasses", "datetime", "email", "functools", "hashlib", "hmac", "http", "httpx",
     "inspect", "ipaddress", "json", "keyword", "logging", "math", "os", "pathlib", "pydantic",

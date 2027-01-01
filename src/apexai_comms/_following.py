@@ -102,8 +102,14 @@ MAX_OUTCOME_READS = 4
 #: The seconds one look at the approval gets even when the time is up: without it nobody would learn
 #: what an execution did that failed at the end.
 LAST_LOOK = 5.0
-#: The states of an approval that can never be executed any more, and was not.
-_NEVER_EXECUTED = frozenset({"declined", "expired"})
+#: The states of an approval that was not executed and never can be any more: the error code the
+#: service answers an execution with then, and what that means.
+_NEVER_EXECUTED = {
+    "declined": ("approval_declined", "a person declined the action: its approval says so"),
+    "expired": ("confirmation_invalid", "the approval expired before it was used: nothing ran"),
+}
+#: The codes with which the service itself says that an execution failed and is over.
+_ENDED_BY_THE_SERVICE = frozenset({"internal_error", "provider_failure"})
 
 
 class Doubt(IntEnum):
@@ -112,7 +118,7 @@ class Doubt(IntEnum):
     NONE = 0
     """None ran anything: it never left, or the service refused it."""
     ENDED = 1
-    """One may have run the action, and is over: the service itself answered that it failed."""
+    """One may have run the action, and is over: the service said so (``_ENDED_BY_THE_SERVICE``)."""
     OPEN = 2
     """One got no answer from the service, or the first execution had not finished: it may have run
     the action, and it may still do so."""
@@ -122,7 +128,8 @@ def doubt_about(failure: CommsError | None) -> Doubt:
     """The worst of the attempt that ended in ``failure`` and the earlier ones of the same call.
 
     ``idempotency_conflict`` is no refusal here: it is also the answer after an execution that never
-    finished. A server error without a code is a proxy's, which says nothing about the service.
+    finished. Any other server error, with a code or without, may come from something in between,
+    which says nothing about the service.
     """
     worst = Doubt.NONE
     while failure is not None:
@@ -131,8 +138,10 @@ def doubt_about(failure: CommsError | None) -> Doubt:
         elif isinstance(failure, ApiError):
             if failure.code in ("idempotency_in_progress", "idempotency_conflict"):
                 worst = Doubt.OPEN
+            elif failure.code in _ENDED_BY_THE_SERVICE:
+                worst = max(worst, Doubt.ENDED)
             elif failure.status >= 500 and failure.code != "temporarily_unavailable":
-                worst = max(worst, Doubt.OPEN if failure.code is None else Doubt.ENDED)
+                worst = Doubt.OPEN
         failure = failure.earlier
     return worst
 
@@ -237,27 +246,34 @@ def _what_the_approval_says(
     outcome = approval.outcome
     if outcome is None:
         if approval.status in _NEVER_EXECUTED:
-            return failure
+            return _learned(approval, failure, *_NEVER_EXECUTED[approval.status])
         # Not used. That settles it only when no attempt can use it any more.
         unused = approval.status in ("pending", "approved")
         return failure if unused and doubt is not Doubt.OPEN else None
-    if outcome in ("executed", "refused"):
+    if outcome == "executed":
+        # Also after ``confirmation_invalid`` alone: an earlier call ran it, and whoever asks again
+        # does not know that.
+        return ApprovalResultLostError(approval.confirmation_id, approval)
+    if outcome == "refused":
         if isinstance(failure, ConfirmationInvalidError) and doubt is Doubt.NONE:
-            return failure  # it was used before this call, and the server said so
-        if outcome == "executed":
-            return ApprovalResultLostError(approval.confirmation_id, approval)
-        code = approval.outcome_code
-        if code is not None and isinstance(failure, ApiError) and failure.code == code:
-            return failure
-        refusal = ERROR_CLASSES.get(code or "", ApiError)(
-            status=0,
-            code=code,
-            message="the approved action was refused: its approval says so",
-            operation="confirmations_execute",
-        )
-        refusal.approval = approval
-        return refusal
+            return failure  # it was used before this call, and nothing ran
+        message = "the approved action was refused: its approval says so"
+        return _learned(approval, failure, approval.outcome_code, message)
     return ApprovalOutcomeUnknownError(approval.confirmation_id, approval)
+
+
+def _learned(
+    approval: models.ApprovalResource, failure: CommsError, code: str | None, message: str
+) -> CommsError:
+    """The error of ``code``, which the approval told and no answer carried; ``failure`` itself if
+    its own answer said the same."""
+    if code is not None and isinstance(failure, ApiError) and failure.code == code:
+        return failure
+    error = ERROR_CLASSES.get(code or "", ApiError)(
+        status=0, code=code, message=message, operation="confirmations_execute"
+    )
+    error.approval = approval
+    return error
 
 
 #: What to do when a Telegram Business reply that was followed by its id has no end there.

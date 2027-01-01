@@ -19,9 +19,11 @@ from apexai_comms import (
     ApprovalStaleError,
     ApprovalTimeoutError,
     AsyncCommsClient,
+    ConfirmationInvalidError,
     ConfirmationRequiredError,
     ConflictError,
     DeliveryTimeoutError,
+    ResponseValidationError,
     models,
 )
 
@@ -46,6 +48,8 @@ async def send(
         return (await client.execute_when_approved(prepared, timeout=600)).reply
     except ApprovalDeclinedError:
         print("a person declined it: nothing was sent")
+    except ConfirmationInvalidError:
+        print("the approval expired or cannot be used any more: nothing was sent")
     except ApprovalStaleError:
         print("what was approved has changed: nothing was sent; read the conversation again")
     except ConflictError as conflict:
@@ -61,6 +65,8 @@ async def send(
         print("it was sent, but the answer was lost: read the conversation, do not send it again")
     except ApprovalOutcomeUnknownError:
         print("it may have been sent, or may still be: read the conversation first")
+    except ResponseValidationError:
+        print("it was sent, but the answer cannot be read: do not send it again")
     return None
 
 

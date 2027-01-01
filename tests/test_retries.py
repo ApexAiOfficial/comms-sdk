@@ -63,6 +63,8 @@ def flavour(request: pytest.FixtureRequest) -> str:
         ("Infinity", None),
         ("1e400", None),
         ("soon", None),
+        ("Tue, 01 Dec 99999999999999999999 12:00:00 GMT", None),  # no year a date can hold
+        ("Tue, 01 Dec 10000 12:00:00 GMT", None),
     ],
 )
 def test_retry_after_is_read_as_seconds_or_a_date(value: str | None, seconds: float | None) -> None:

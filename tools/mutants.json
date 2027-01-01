@@ -1226,15 +1226,15 @@
   {
     "id": "outcome-executed",
     "file": "src/apexai_comms/_following.py",
-    "find": "        if outcome == \"executed\":",
-    "replace": "        if False:",
+    "find": "    if outcome == \"executed\":\n",
+    "replace": "    if False:\n",
     "why": "an action that ran is never called refused"
   },
   {
     "id": "outcome-refusal-keeps-its-error",
     "file": "src/apexai_comms/_following.py",
-    "find": "        if code is not None and isinstance(failure, ApiError) and failure.code == code:",
-    "replace": "        if False:",
+    "find": "    if code is not None and isinstance(failure, ApiError) and failure.code == code:",
+    "replace": "    if False:",
     "why": "a refusal that arrived is raised as it came"
   },
   {
@@ -1338,15 +1338,15 @@
   {
     "id": "chain-proxy-says-nothing",
     "file": "src/apexai_comms/_following.py",
-    "find": "Doubt.OPEN if failure.code is None else Doubt.ENDED",
-    "replace": "Doubt.ENDED",
+    "find": "            elif failure.status >= 500 and failure.code != \"temporarily_unavailable\":\n                worst = Doubt.OPEN",
+    "replace": "            elif failure.status >= 500 and failure.code != \"temporarily_unavailable\":\n                worst = max(worst, Doubt.ENDED)",
     "why": "a proxy's error does not end the service's attempt"
   },
   {
     "id": "chain-service-ended-it",
     "file": "src/apexai_comms/_following.py",
-    "find": "Doubt.OPEN if failure.code is None else Doubt.ENDED",
-    "replace": "Doubt.OPEN",
+    "find": "                worst = max(worst, Doubt.ENDED)",
+    "replace": "                worst = Doubt.OPEN",
     "why": "the service's own failure ends the attempt"
   },
   {
@@ -1359,8 +1359,8 @@
   {
     "id": "chain-pending-is-not-final",
     "file": "src/apexai_comms/_following.py",
-    "find": "_NEVER_EXECUTED = frozenset({\"declined\", \"expired\"})",
-    "replace": "_NEVER_EXECUTED = frozenset({\"declined\", \"expired\", \"pending\"})",
+    "find": "_NEVER_EXECUTED = {\n",
+    "replace": "_NEVER_EXECUTED = {\n    \"pending\": (\"approval_pending\", \"not decided\"),\n",
     "why": "a pending approval can still be used by a lost attempt"
   },
   {
@@ -1373,22 +1373,22 @@
   {
     "id": "refusal-without-a-code",
     "file": "src/apexai_comms/_following.py",
-    "find": "        if code is not None and isinstance(failure, ApiError)",
-    "replace": "        if isinstance(failure, ApiError)",
+    "find": "    if code is not None and isinstance(failure, ApiError)",
+    "replace": "    if isinstance(failure, ApiError)",
     "why": "a refusal without a code is not a proxy's error"
   },
   {
     "id": "refusal-names-its-source",
     "file": "src/apexai_comms/_following.py",
-    "find": "        refusal.approval = approval\n",
+    "find": "    error.approval = approval\n",
     "replace": "",
     "why": "a refusal learned from the approval says so"
   },
   {
     "id": "refusal-has-no-status",
     "file": "src/apexai_comms/_following.py",
-    "find": "            status=0,",
-    "replace": "            status=200,",
+    "find": "        status=0, code=code",
+    "replace": "        status=200, code=code",
     "why": "a refusal learned from the approval claims no HTTP status"
   },
   {
@@ -1459,24 +1459,22 @@
   {
     "id": "deadline-request-timeout-sync",
     "file": "src/apexai_comms/_base.py",
-    "find": "            timeout = until.request_timeout(timeout, self._clock())",
+    "find": "            extensions = until.limits_each_step(timeout, self._clock)",
     "replace": "            pass",
-    "why": "a look's HTTP timeout is the time left (sync)",
-    "nth": 0
+    "why": "a look's HTTP timeout is the time left (sync)"
   },
   {
     "id": "deadline-request-timeout-async",
     "file": "src/apexai_comms/_base.py",
-    "find": "            timeout = until.request_timeout(timeout, self._clock())",
-    "replace": "            pass",
-    "why": "a look's HTTP timeout is the time left (async)",
-    "nth": 1
+    "find": "min(timeout, left)",
+    "replace": "timeout",
+    "why": "a look's HTTP timeout is the time left (async)"
   },
   {
     "id": "deadline-usual-timeout",
     "file": "src/apexai_comms/_base.py",
-    "find": "min(usual, max(self.when - now, _SHORTEST_TIMEOUT))",
-    "replace": "max(self.when - now, _SHORTEST_TIMEOUT)",
+    "find": "min(usual, self.time_left(now))",
+    "replace": "self.time_left(now)",
     "why": "a look never gets more than the client's own timeout"
   },
   {
@@ -1486,14 +1484,6 @@
     "replace": "                        pass",
     "why": "an answer that trickles in does not outlast the deadline (sync)",
     "nth": 0
-  },
-  {
-    "id": "deadline-trickle-async",
-    "file": "src/apexai_comms/_base.py",
-    "find": "                        until.check(self._clock())",
-    "replace": "                        pass",
-    "why": "an answer that trickles in does not outlast the deadline (async)",
-    "nth": 1
   },
   {
     "id": "deadline-trickle-spares-an-execution",
@@ -1531,5 +1521,47 @@
     "replace": "            if False:",
     "why": "no request begins after a wait that ended too late (async)",
     "nth": 1
+  },
+  {
+    "id": "deadline-all-of-a-look-async",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            async with asyncio.timeout(left):",
+    "replace": "            async with asyncio.timeout(None):",
+    "why": "headers that drip and a body that stalls do not outlast the deadline (async)"
+  },
+  {
+    "id": "deadline-each-step-sync",
+    "file": "src/apexai_comms/_base.py",
+    "find": "            limits.update(dict.fromkeys(steps, self.request_timeout(usual, clock())))",
+    "replace": "            pass",
+    "why": "late headers and a body that stalls get the time once, not twice (sync)"
+  },
+  {
+    "id": "an-earlier-call-ran-it",
+    "file": "src/apexai_comms/_following.py",
+    "find": "    if outcome == \"executed\":\n",
+    "replace": "    if outcome == \"executed\":\n        if isinstance(failure, ConfirmationInvalidError) and doubt is Doubt.NONE:\n            return failure\n",
+    "why": "an action that an earlier call ran is not called invalid only"
+  },
+  {
+    "id": "chain-other-codes-are-open",
+    "file": "src/apexai_comms/_following.py",
+    "find": "            elif failure.code in _ENDED_BY_THE_SERVICE:",
+    "replace": "            elif failure.status >= 500 and failure.code not in (None, \"temporarily_unavailable\"):",
+    "why": "only the service's own two codes end an attempt"
+  },
+  {
+    "id": "never-used-says-why",
+    "file": "src/apexai_comms/_following.py",
+    "find": "            return _learned(approval, failure, *_NEVER_EXECUTED[approval.status])",
+    "replace": "            return failure",
+    "why": "a declined or expired approval is not called a lost answer or a wait"
+  },
+  {
+    "id": "retry-after-endless-year",
+    "file": "src/apexai_comms/_base.py",
+    "find": "IndexError, OverflowError)",
+    "replace": "IndexError)",
+    "why": "a Retry-After year that no date holds is ignored"
   }
 ]

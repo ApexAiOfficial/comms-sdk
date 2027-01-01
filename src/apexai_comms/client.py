@@ -132,15 +132,26 @@ class CommsClient(SyncHelpers):
           not say, it is read again every ``poll_interval`` seconds, three times at most and within
           ``timeout``. If it could not be read, ``lookup_error`` says why.
         * ``ApprovalResultLostError``, a kind of the above: it ran, and only its result is missing.
-        * The refusal, as the error class of its code: the service refused the action. Its
-          ``approval`` is the approval that said so, and its ``status`` is 0.
+          Also when an earlier call ran it.
+        * The refusal, as the error class of its code: the service refused the action. If a person
+          declined it, that is ``ApprovalDeclinedError``; if the approval expired before it was
+          used, ``ConfirmationInvalidError``. The ``approval`` of each is the approval that said
+          so, and the ``status`` is 0.
         * The failure itself: nothing ran, and no attempt of this call can run it any more. Call
           this again with the same approval if that is still to be used.
 
-        ``timeout`` bounds the waiting: no wait and no retry goes past it. Two requests can: an
-        execution under way is never cut off, because nobody would know what it did, so the
-        client's own ``timeout`` applies to it; and one last look at the approval gets up to 5
-        seconds for each step of its request.
+        ``ResponseValidationError`` (an answer that cannot be read) means that the action ran: do
+        not prepare it again. If this call is stopped during an execution (Ctrl+C, a cancelled
+        task), nobody knows what that did: call it again with the same approval, which runs once at
+        most, or read the approval.
+
+        ``timeout`` bounds the waiting: no wait and no retry goes past it. Two requests can. An
+        execution under way is never cut off, because nobody would know what it did: the client's
+        own ``timeout`` applies to it. And a look at the approval gets the time that is left, or 5
+        seconds if less is left. ``AsyncCommsClient`` ends it then. ``CommsClient`` cannot stop a
+        read that goes on: each step of the look (connecting, sending, the headers, the body) gets
+        the time left when it begins, and the time is checked between two pieces of the body, so a
+        server that answers a few bytes at a time can hold it longer.
         """
         _check_wait(timeout, poll_interval)
         return drive(

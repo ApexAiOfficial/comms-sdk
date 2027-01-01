@@ -17,7 +17,15 @@ from strict_server import StrictServer
 from test_webhooks import SECRET, body_of
 from world import CHAT, MAIL, World, documented
 
-from apexai_comms import ConflictError, webhooks
+from apexai_comms import (
+    AsyncCommsClient,
+    CommsClient,
+    CommsError,
+    ConfirmationInvalidError,
+    ConflictError,
+    ResponseValidationError,
+    webhooks,
+)
 
 EXAMPLES = sorted((ROOT / "examples").glob("*.py"))
 
@@ -165,6 +173,37 @@ def test_an_execution_that_never_finished_ends_with_advice(
     World(server, agent=True).overtaken = "idempotency_conflict"
     shown = output(capsys, name, CHAT, "It ships today.")
     assert "may have been sent" in shown and "nothing was sent" not in shown
+
+
+@pytest.mark.parametrize("name", ["reply_with_approval", "async_reply_with_approval"])
+@pytest.mark.parametrize(
+    "error,said",
+    [
+        (
+            ConfirmationInvalidError(
+                status=0, code="confirmation_invalid", message="", operation=""
+            ),
+            "expired or cannot be used any more: nothing was sent",
+        ),
+        (ResponseValidationError("not JSON", operation=""), "it was sent, but the answer cannot"),
+    ],
+)
+def test_an_expired_approval_and_an_unreadable_answer_end_with_advice(
+    server: StrictServer,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    error: CommsError,
+    said: str,
+) -> None:
+    def ends(*_args: object, **_options: object) -> None:
+        raise error
+
+    World(server, agent=True)
+    for client in (CommsClient, AsyncCommsClient):
+        monkeypatch.setattr(client, "execute_when_approved", ends)
+    shown = output(capsys, name, CHAT, "It ships today.")
+    assert said in shown and "accepted" not in shown
 
 
 @pytest.mark.parametrize("name", ["hand_over_doubtful_email", "async_hand_over_doubtful_email"])

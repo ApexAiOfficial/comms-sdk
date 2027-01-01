@@ -169,7 +169,8 @@ class ApprovalOutcomeUnknownError(CommsError):
 
 
 class ApprovalResultLostError(ApprovalOutcomeUnknownError):
-    """The approved action ran, as its approval says, but its result did not arrive.
+    """The approved action ran, as its approval says, but its result did not arrive. Also when an
+    earlier call ran it and ``execute_when_approved`` is called again with the same approval.
 
     Do not prepare it again. Read the conversation or the communication to see what it did, such as
     a message's delivery. It is an ``ApprovalOutcomeUnknownError``, so code that catches that one
@@ -206,9 +207,10 @@ class ApiError(CommsError):
     error shape, for example from a proxy). ``retry_after`` is the ``Retry-After`` header in
     seconds, when the server sent one. ``status`` is the HTTP status of the answer.
 
-    A refusal that ``execute_when_approved`` learned by reading the approval came with no answer of
-    its own: its ``status`` is 0, and ``approval`` is the ``ApprovalResource`` that told it. For
-    every other error ``approval`` is ``None``.
+    What ``execute_when_approved`` learned by reading the approval (that the action was refused or
+    declined, or that the approval expired) came with no answer of its own: its ``status`` is 0, and
+    ``approval`` is the ``ApprovalResource`` that told it. For every other error ``approval`` is
+    ``None``.
     """
 
     approval: Any = None
@@ -296,9 +298,12 @@ class ConfirmationInvalidError(ApiError):
     """``confirmation_invalid``: the token or approval is unknown, spent, expired, or was issued for
     another request or key.
 
-    Before preparing again, read the approval (``confirmations_get``): if its ``status`` is
-    ``executed`` and its ``outcome`` is ``unknown`` or empty, the action may have run.
-    ``execute_when_approved`` does this check itself and raises ``ApprovalOutcomeUnknownError``."""
+    Before preparing again, read the approval (``confirmations_get``). If its ``outcome`` is
+    ``executed``, the action ran: do not prepare it again. If its ``status`` is ``executed`` and its
+    ``outcome`` is ``unknown`` or empty, the action may have run. ``execute_when_approved`` does
+    this check itself: it raises ``ApprovalResultLostError`` for the first and
+    ``ApprovalOutcomeUnknownError`` for the second. Where it raises this error, nothing ran: most
+    often the approval expired before it was used, or an earlier execution was refused."""
 
 
 class ApprovalPendingError(ApiError):
